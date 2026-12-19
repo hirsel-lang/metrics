@@ -1,0 +1,73 @@
+pub type Error: key = BadLabel | DuplicateLabel
+
+fn valid(s: String, colon: bool) -> bool {
+    let b = string.as_bytes(s)
+    for i in 0u64 .. list.len(b) {
+        let c = b[i]
+        if !(
+            int.is_ascii_alpha(c)
+                || c == b'_'
+                || (colon && c == b':')
+                || (i > 0 && int.is_ascii_digit(c))
+        ) {
+            return false
+        }
+    }
+    list.len(b) > 0
+}
+
+pub fn metric_name(name: String) -> bool {
+    valid(name, true)
+}
+
+pub fn label_name(name: String, allow_reserved: bool) -> bool {
+    valid(name, false) && (allow_reserved || !string.starts_with(name, "__"))
+}
+
+pub fn canonical_labels(
+    labels: List[(String, String)],
+    allow_reserved: bool,
+) -> Result[List[(String, String)], Error] {
+    let mut sorted = clone(labels)
+    list.sort(
+        mut sorted,
+        fn(a: (String, String), b: (String, String)) -> Order {
+            order.compare(a.0, b.0)
+        },
+    )
+    for i in 0u64 .. list.len(sorted) {
+        if !label_name(sorted[i].0, allow_reserved) {
+            return Error(BadLabel)
+        }
+        if i > 0 && sorted[i - 1].0 == sorted[i].0 {
+            return Error(DuplicateLabel)
+        }
+    }
+    Ok(take sorted)
+}
+
+pkg fn push_escaped(mut out: String, s: String, quotes: bool) {
+    let b = string.as_bytes(s)
+    let mut start = 0u64
+    for i in 0u64 .. list.len(b) {
+        if b[i] == b'\\' || b[i] == b'\n' || (quotes && b[i] == b'"') {
+            string.push(mut out, string.slice(s, start, i))
+            string.push(
+                mut out,
+                match b[i] {
+                    b'\\' => "\\\\",
+                    b'\n' => "\\n",
+                    _ => "\\\"",
+                },
+            )
+            start = i + 1
+        }
+    }
+    string.push(mut out, string.slice(s, start, list.len(b)))
+}
+
+pub fn escape_label(value: String) -> String {
+    let mut out = ""
+    push_escaped(mut out, value, true)
+    take out
+}

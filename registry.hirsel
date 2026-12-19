@@ -1,0 +1,364 @@
+pub type Kind: key + send = CounterKind | GaugeKind | HistogramKind | Unknown
+
+pub type Error: key =
+    BadName
+    | BadUnit
+    | DuplicateFamily
+    | UnknownFamily
+    | TypeMismatch
+    | InvalidLabels
+    | InvalidBuckets
+    | InvalidValue
+    | CountOverflow
+
+pub type Counter: shareable + send {
+    value: f64
+}
+
+pub type Gauge: shareable + send {
+    value: f64
+}
+
+pub type Bucket: shareable + send {
+    upper: f64,
+    cumulative: u64
+}
+
+pub type Histogram: shareable + send {
+    buckets: List[Bucket],
+    count: u64,
+    sum: Option[f64]
+}
+
+pub type Reading: shareable + send =
+    Total(Counter)
+    | Level(Gauge)
+    | Distribution(Histogram)
+    | Untyped(f64)
+
+pub type Timestamp: key + shareable + send {
+    millis: i64,
+    seconds: String
+}
+
+pub type Point: shareable + send {
+    labels: List[(String, String)],
+    timestamp: Option[Timestamp],
+    reading: Reading
+}
+
+pub type MetricFamily: shareable + send {
+    name: String,
+    help: Option[String],
+    unit: Option[String],
+    kind: Kind,
+    points: List[Point]
+}
+
+pub opaque type Registry {
+    items: List[MetricFamily],
+    bounds: List[List[f64]],
+    reserved: Map[String, bool]
+}
+
+pub fn new() -> Registry {
+    Registry(items: list.new(), bounds: list.new(), reserved: map.new())
+}
+
+pub fn families(r: Registry) -> View[List[MetricFamily]] in r {
+    view r.items
+}
+
+pub fn http_buckets() -> List[f64] {
+    [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0]
+}
+
+fn valid_bounds(bounds: List[f64]) -> bool {
+    for i in 0u64 .. list.len(bounds) {
+        if !float.is_finite(bounds[i]) || (i > 0 && !float.gt(bounds[i], bounds[i - 1])) {
+            return false
+        }
+    }
+    true
+}
+
+fn generate(start: f64, step: f64, count: u64, exponential: bool) -> Result[List[f64], Error] {
+    if count == 0
+        || !float.is_finite(step)
+        || !float.gt(step, 0.0)
+        || (exponential && (!float.gt(start, 0.0) || !float.gt(step, 1.0))) {
+        return Error(InvalidBuckets)
+    }
+    let mut bounds: List[f64] = list.new()
+    let mut x = start
+    for i in 0u64 .. count {
+        if !float.is_finite(x) || (i > 0 && !float.gt(x, bounds[i - 1])) {
+            return Error(InvalidBuckets)
+        }
+        list.push(mut bounds, x)
+        x = if exponential {
+            x * step
+        } else {
+            x + step
+        }
+    }
+    Ok(take bounds)
+}
+
+pub fn linear_buckets(start: f64, width: f64, count: u64) -> Result[List[f64], Error] {
+    generate(start, width, count, false)
+}
+
+pub fn exponential_buckets(start: f64, factor: f64, count: u64) -> Result[List[f64], Error] {
+    generate(start, factor, count, true)
+}
+
+pkg fn valid_unit(name: String, unit: String) -> bool {
+    validate.label_name(unit, false) && string.ends_with(name, "_\(unit)")
+}
+
+pkg fn base_name(name: String, kind: Kind) -> String {
+    if kind == CounterKind {
+        if let Some(base) = string.strip_suffix(name, "_total") {
+            return string.from(base)
+        }
+    }
+    clone(name)
+}
+
+pkg fn names(name: String, kind: Kind) -> List[String] {
+    match kind {
+        CounterKind => [clone(name), "\(name)_total", "\(name)_created"],
+        HistogramKind => [
+            clone(name), "\(name)_bucket", "\(name)_sum", "\(name)_count", "\(name)_created",
+        ],
+        _ => [clone(name)],
+    }
+}
+
+fn lookup(r: Registry, name: String) -> Result[u64, u64] {
+    list.binary_search_by(
+        r.items,
+        scoped fn(f: MetricFamily) -> Order {
+            order.compare(f.name, name)
+        },
+    )
+}
+
+fn register(
+    mut r: Registry,
+    raw: String,
+    help: String,
+    unit: Option[String],
+    kind: Kind,
+    bounds: List[f64],
+) -> Result[(), Error] {
+    let name = base_name(raw, kind)
+    if !validate.metric_name(name) {
+        return Error(BadName)
+    }
+    if let Some(u) = unit {
+        if !valid_unit(name, u) {
+            return Error(BadUnit)
+        }
+    }
+    if !valid_bounds(bounds) {
+        return Error(InvalidBuckets)
+    }
+    let pos = match lookup(r, name) {
+        Ok(i) => return Error(
+            if r.items[i].kind == kind {
+                DuplicateFamily
+            } else {
+                TypeMismatch
+            },
+        ),
+        Error(i) => i,
+    }
+    let reserved = names(name, kind)
+    for alias in reserved {
+        if map.get(r.reserved, alias) != None {
+            return Error(DuplicateFamily)
+        }
+    }
+    for alias in reserved {
+        map.insert(mut r.reserved, clone(alias), true)
+    }
+    list.insert(
+        mut r.items,
+        pos,
+        MetricFamily(
+            name: take name,
+            help: Some(clone(help)),
+            unit: clone(unit),
+            kind,
+            points: list.new(),
+        ),
+    )
+    list.insert(mut r.bounds, pos, clone(bounds))
+    Ok(())
+}
+
+pub fn register_counter(
+    mut r: Registry,
+    name: String,
+    help: String,
+    unit: Option[String],
+) -> Result[(), Error] {
+    register(mut r, name, help, unit, CounterKind, [])
+}
+
+pub fn register_gauge(
+    mut r: Registry,
+    name: String,
+    help: String,
+    unit: Option[String],
+) -> Result[(), Error] {
+    register(mut r, name, help, unit, GaugeKind, [])
+}
+
+pub fn register_histogram(
+    mut r: Registry,
+    name: String,
+    help: String,
+    unit: Option[String],
+    bounds: List[f64],
+) -> Result[(), Error] {
+    register(mut r, name, help, unit, HistogramKind, bounds)
+}
+
+fn initial(kind: Kind, bounds: List[f64]) -> Reading {
+    if kind == CounterKind {
+        return Total(Counter(value: 0.0))
+    }
+    if kind == GaugeKind {
+        return Level(Gauge(value: 0.0))
+    }
+    let mut buckets: List[Bucket] = list.new()
+    for x in bounds {
+        list.push(mut buckets, Bucket(upper: x, cumulative: 0))
+    }
+    list.push(mut buckets, Bucket(upper: float.from_bits64(0x7ff0000000000000), cumulative: 0))
+    Distribution(Histogram(buckets: take buckets, count: 0, sum: Some(0.0)))
+}
+
+type Action: key = Add | Subtract | Assign | Observe
+
+fn update(
+    mut r: Registry,
+    name: String,
+    labels: List[(String, String)],
+    action: Action,
+    x: f64,
+) -> Result[(), Error] {
+    let i = match lookup(r, name) {
+        Ok(index) => index,
+        Error(_) => {
+            let base = base_name(name, CounterKind)
+            let Ok(index) = lookup(r, base) else {
+                return Error(UnknownFamily)
+            }
+            if r.items[index].kind != CounterKind {
+                return Error(UnknownFamily)
+            }
+            index
+        },
+    }
+    let kind = r.items[i].kind
+    if (kind == HistogramKind) != (action == Observe) || (kind == CounterKind && action != Add) {
+        return Error(TypeMismatch)
+    }
+    if kind == CounterKind && !float.ge(x, 0.0) {
+        return Error(InvalidValue)
+    }
+    if kind == HistogramKind && !float.is_finite(x) {
+        return Error(InvalidValue)
+    }
+    let sorted = validate.canonical_labels(labels, false) ?=> InvalidLabels
+    if kind == HistogramKind {
+        for pair in sorted {
+            if pair.0 == "le" {
+                return Error(InvalidLabels)
+            }
+        }
+    }
+    let j = match list.binary_search_by(
+        r.items[i].points,
+        scoped fn(p: Point) -> Order {
+            order.compare(p.labels, sorted)
+        },
+    ) {
+        Ok(index) => index,
+        Error(index) => {
+            let reading = initial(kind, r.bounds[i])
+            list.insert(
+                mut r.items[i].points,
+                index,
+                Point(labels: take sorted, timestamp: None, reading: take reading),
+            )
+            index
+        },
+    }
+    match r.items[i].points[j].reading {
+        Total(mut c) => {
+            c.value = c.value + x
+        },
+        Level(mut g) => {
+            g.value = match action {
+                Add => g.value + x,
+                Subtract => g.value - x,
+                _ => x,
+            }
+        },
+        Distribution(mut h) => {
+            if h.count == 18446744073709551615 {
+                return Error(CountOverflow)
+            }
+            h.count += 1
+            h.sum = Some(option.unwrap(h.sum) + x)
+            for k in 0u64 .. list.len(h.buckets) {
+                if float.le(x, h.buckets[k].upper) {
+                    h.buckets[k].cumulative += 1
+                }
+            }
+        },
+        Untyped(_) => return Error(TypeMismatch),
+    }
+    Ok(())
+}
+
+pub fn inc(
+    mut r: Registry,
+    name: String,
+    labels: List[(String, String)],
+    amount: f64,
+) -> Result[(), Error] {
+    update(mut r, name, labels, Add, amount)
+}
+
+pub fn dec(
+    mut r: Registry,
+    name: String,
+    labels: List[(String, String)],
+    amount: f64,
+) -> Result[(), Error] {
+    update(mut r, name, labels, Subtract, amount)
+}
+
+pub fn set(
+    mut r: Registry,
+    name: String,
+    labels: List[(String, String)],
+    value: f64,
+) -> Result[(), Error] {
+    update(mut r, name, labels, Assign, value)
+}
+
+pub fn observe(
+    mut r: Registry,
+    name: String,
+    labels: List[(String, String)],
+    value: f64,
+) -> Result[(), Error] {
+    update(mut r, name, labels, Observe, value)
+}

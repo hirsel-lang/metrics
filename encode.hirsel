@@ -1,0 +1,197 @@
+fn number(mut out: String, x: f64, open: bool) {
+    if float.is_nan(x) {
+        return string.push(mut out, "NaN")
+    }
+    if float.is_infinite(x) {
+        return string.push(
+            mut out,
+            if float.is_sign_negative(x) {
+                "-Inf"
+            } else {
+                "+Inf"
+            },
+        )
+    }
+    let (c, p) = float.shortest64(x)
+    let digits = "\(c)"
+    let n = string.byte_len(digits)
+    let exp = p + (int.narrow(n) : i64) - 1
+    if exp < -4 || exp >= 6 {
+        if float.is_sign_negative(x) {
+            string.push(mut out, "-")
+        }
+        string.push(mut out, string.slice(digits, 0, 1))
+        if n > 1 {
+            string.push(mut out, ".")
+            string.push(mut out, string.slice(digits, 1, n))
+        }
+        string.push(
+            mut out,
+            if exp < 0 {
+                "e-"
+            } else {
+                "e+"
+            },
+        )
+        string.push_uint(
+            mut out,
+            int.narrow(
+                if exp < 0 {
+                    -exp
+                } else {
+                    exp
+                },
+            ),
+            10,
+            2,
+            '0',
+        )
+    } else if open {
+        float.push_json_f64(mut out, x)
+    } else {
+        float.push_f64(mut out, x)
+    }
+}
+
+fn prefix(
+    mut out: String,
+    name: String,
+    suffix: String,
+    labels: List[(String, String)],
+    upper: Option[f64],
+    open: bool,
+) {
+    string.push(mut out, name)
+    string.push(mut out, suffix)
+    if list.len(labels) > 0 || option.is_some(upper) {
+        string.push(mut out, "{")
+        let mut comma = false
+        let mut pending = option.is_some(upper)
+        for pair in labels {
+            if comma {
+                string.push(mut out, ",")
+            }
+            if pending && pair.0 > "le" {
+                string.push(mut out, "le=\"")
+                number(mut out, option.unwrap(upper), open)
+                string.push(mut out, "\",")
+                pending = false
+            }
+            string.push(mut out, pair.0)
+            string.push(mut out, "=\"")
+            validate.push_escaped(mut out, pair.1, true)
+            string.push(mut out, "\"")
+            comma = true
+        }
+        if pending {
+            if comma {
+                string.push(mut out, ",")
+            }
+            string.push(mut out, "le=\"")
+            number(mut out, option.unwrap(upper), open)
+            string.push(mut out, "\"")
+        }
+        string.push(mut out, "}")
+    }
+    string.push(mut out, " ")
+}
+
+fn end_sample(mut out: String, point: registry.Point, open: bool) {
+    if let Some(t) = point.timestamp {
+        string.push(mut out, " ")
+        if open {
+            string.push(mut out, t.seconds)
+        } else {
+            string.push(mut out, "\(t.millis)")
+        }
+    }
+    string.push(mut out, "\n")
+}
+
+fn histogram(mut out: String, name: String, p: registry.Point, h: registry.Histogram, open: bool) {
+    let mut negative = false
+    for b in h.buckets {
+        if float.lt(b.upper, 0.0) {
+            negative = true
+        }
+        prefix(mut out, name, "_bucket", p.labels, Some(b.upper), open)
+        string.push(mut out, "\(b.cumulative)")
+        end_sample(mut out, p, open)
+    }
+    if let Some(sum) = h.sum {
+        if open && (negative || !float.ge(sum, 0.0)) {
+            return
+        }
+        prefix(mut out, name, "_sum", p.labels, None, open)
+        number(mut out, sum, open)
+        end_sample(mut out, p, open)
+    } else if open {
+        return
+    }
+    prefix(mut out, name, "_count", p.labels, None, open)
+    string.push(mut out, "\(h.count)")
+    end_sample(mut out, p, open)
+}
+
+fn encode(families: List[registry.MetricFamily], open: bool) -> String {
+    let mut out = ""
+    for f in families {
+        let name = if !open && f.kind == CounterKind {
+            "\(f.name)_total"
+        } else {
+            clone(f.name)
+        }
+        if let Some(help) = f.help {
+            string.push(mut out, "# HELP \(name) ")
+            validate.push_escaped(mut out, help, open)
+            string.push(mut out, "\n")
+        }
+        let kind = match f.kind {
+            CounterKind => "counter",
+            GaugeKind => "gauge",
+            HistogramKind => "histogram",
+            Unknown => if open {
+                "unknown"
+            } else {
+                "untyped"
+            },
+        }
+        string.push(mut out, "# TYPE \(name) \(kind)\n")
+        if open {
+            if let Some(unit) = f.unit {
+                string.push(mut out, "# UNIT \(name) \(unit)\n")
+            }
+        }
+        for p in f.points {
+            let x = match p.reading {
+                Total(c) => c.value,
+                Level(g) => g.value,
+                Untyped(v) => v,
+                Distribution(h) => {
+                    histogram(mut out, name, p, h, open)
+                    continue
+                },
+            }
+            let suffix = if open && f.kind == CounterKind {
+                "_total"
+            } else {
+                ""
+            }
+            prefix(mut out, name, suffix, p.labels, None, open)
+            number(mut out, x, open)
+            end_sample(mut out, p, open)
+        }
+    }
+    if open {
+        string.push(mut out, "# EOF\n")
+    }
+    take out
+}
+
+pub fn encode_prometheus(families: List[registry.MetricFamily]) -> String {
+    encode(families, false)
+}
+
+pub fn encode_openmetrics(families: List[registry.MetricFamily]) -> String {
+    encode(families, true)
+}
