@@ -1,0 +1,1224 @@
+// Restated from prometheus/OpenMetrics e03cda261a73522b0201e1a06ff9dcf7d2c44bff tests/testdata/parsers; see LICENSE-OpenMetrics.
+fn openmetrics_parser_rows() -> List[(String, String, bool)] {
+    let mut rows: List[(String, String, bool)] = list.with_capacity(211)
+    list.push(mut rows, ("bad_blank_line", "6120310a0a2320454f460a", false))
+    list.push(
+        mut rows,
+        (
+            "bad_clashing_names_0",
+            "232054595045206120636f756e7465720a232054595045206120636f756e7465720a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_clashing_names_1",
+            "232054595045206120696e666f0a232054595045206120636f756e7465720a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_clashing_names_2",
+            "23205459504520615f637265617465642067617567650a232054595045206120636f756e7465720a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_counter_values_0",
+            "232054595045206120636f756e7465720a615f746f74616c204e614e0a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_counter_values_1",
+            "232054595045206120636f756e7465720a615f746f74616c202d310a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_counter_values_10",
+            "2320545950452061206761756765686973746f6772616d0a615f6275636b65747b6c653d222b496e66227d204e614e0a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_counter_values_11",
+            "2320545950452061206761756765686973746f6772616d0a615f6275636b65747b6c653d222b496e66227d202d310a615f67636f756e74202d310a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_counter_values_12",
+            "2320545950452061206761756765686973746f6772616d0a615f6275636b65747b6c653d222b496e66227d202d310a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_counter_values_13",
+            "2320545950452061206761756765686973746f6772616d0a615f6275636b65747b6c653d222b496e66227d20310a615f6773756d202d310a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_counter_values_14",
+            "2320545950452061206761756765686973746f6772616d0a615f6275636b65747b6c653d222b496e66227d20310a615f6773756d204e614e0a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_counter_values_15",
+            "23205459504520612073756d6d6172790a615f73756d204e614e0a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_counter_values_16",
+            "23205459504520612073756d6d6172790a615f636f756e74204e614e0a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_counter_values_17",
+            "23205459504520612073756d6d6172790a615f73756d202d310a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_counter_values_18",
+            "23205459504520612073756d6d6172790a615f636f756e74202d310a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_counter_values_19",
+            "23205459504520612073756d6d6172790a617b7175616e74696c653d22302e35227d202d310a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_counter_values_2",
+            "232054595045206120686973746f6772616d0a615f73756d204e614e0a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_counter_values_3",
+            "232054595045206120686973746f6772616d0a615f636f756e74204e614e0a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_counter_values_4",
+            "232054595045206120686973746f6772616d0a615f6275636b65747b6c653d222b496e66227d204e614e0a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_counter_values_5",
+            "232054595045206120686973746f6772616d0a615f73756d202d310a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_counter_values_6",
+            "232054595045206120686973746f6772616d0a615f636f756e74202d310a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_counter_values_7",
+            "232054595045206120686973746f6772616d0a615f6275636b65747b6c653d222b496e66227d202d310a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_counter_values_8",
+            "232054595045206120686973746f6772616d0a615f6275636b65747b6c653d222d312e30227d20310a615f6275636b65747b6c653d222b496e66227d20320a615f73756d202d310a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_counter_values_9",
+            "232054595045206120686973746f6772616d0a615f6275636b65747b6c653d222d312e30227d20310a615f6275636b65747b6c653d222b496e66227d20320a615f73756d20310a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_exemplar_complex_chars",
+            "232054595045206120686973746f6772616d0a615f6275636b65747b6c653d222b496e66227d20312023207b613d224fccb8cd86cc9bcca1cca7ccbbccb270ccb5cc90ccb1ccb0ccb065ccb8cc8bcd8bcd9dccbecd84cca7cc9eccad6eccb8cc88cd81cc8ccc89cc90cca0ccafccadcca5cca04dccb5cd86cc9bcc8acd86cd90cc9d65ccb4cd9bcc8ccd9acd9a74ccb7cd8ccc95cc9accabcca7cd9a72ccb5cc8bcc9acd95ccb269ccb6cd9dcc8acc8acc94cc82cca4ccb0cca8cca5ccbbccaccca963ccb8cc80cd9bcd9dcc95cc8accb1cc9673ccb7ccbdcc8ccd80cc81cc84cca7373839303132333435363738393031323334353637383930313233343536373839227d203120310a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_exemplar_timestamp_0",
+            "232054595045206120636f756e7465720a615f746f74616c20312023207b613d2262227d20302e35204e614e0a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_exemplar_timestamp_1",
+            "232054595045206120636f756e7465720a615f746f74616c20312023207b613d2262227d20302e3520496e660a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_exemplar_timestamp_2",
+            "232054595045206120636f756e7465720a615f746f74616c20312023207b613d2262227d20302e35202d496e660a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_exemplars_0",
+            "232054595045206120686973746f6772616d0a615f6275636b65747b6c653d222b496e66227d203120230a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_exemplars_1",
+            "232054595045206120686973746f6772616d0a615f6275636b65747b6c653d222b496e66227d203123207b7d20310a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_exemplars_10",
+            "232054595045206120636f756e7465720a615f746f74616c2031203120232069643d2261227d20310a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_exemplars_11",
+            "232054595045206120636f756e7465720a615f746f74616c20312031202369643d22202320227d20310a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_exemplars_12",
+            "232054595045206120636f756e7465720a615f746f74616c203120312069643d22202320227d20310a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_exemplars_2",
+            "232054595045206120686973746f6772616d0a615f6275636b65747b6c653d222b496e66227d203120237b7d20310a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_exemplars_3",
+            "232054595045206120686973746f6772616d0a615f6275636b65747b6c653d222b496e66227d20312023207b7d310a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_exemplars_4",
+            "232054595045206120686973746f6772616d0a615f6275636b65747b6c653d222b496e66227d20312023207b7d2031200a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_exemplars_5",
+            "232054595045206120686973746f6772616d0a615f6275636b65747b6c653d222b496e66227d20312023207b7d20312031200a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_exemplars_6",
+            "232054595045206120686973746f6772616d0a615f6275636b65747b6c653d222b496e66227d20312023207b613d223233343536373839303132333435363738393031323334353637383930313233343536373839303132333435363738393031323334353637383930313233343536373839303132333435363738393031323334353637383930313233343536373839303132333435363738393031323334353637383930313233343536373839227d203120310a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_exemplars_7",
+            "232054595045206120686973746f6772616d0a615f6275636b65747b6c653d222b496e66227d20312023207b7d20307831702d330a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_exemplars_8",
+            "232054595045206120686973746f6772616d0a615f6275636b65747b6c653d222b496e66227d20312023207b7d203120307831702d330a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_exemplars_9",
+            "232054595045206120636f756e7465720a615f746f74616c203120312023207b69643d2261227d20200a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_exemplars_on_unallowed_metric_types_0",
+            "23205459504520612067617567650a6120312023207b613d2262227d20310a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_exemplars_on_unallowed_metric_types_1",
+            "232054595045206120696e666f0a615f696e666f20312023207b613d2262227d20310a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_exemplars_on_unallowed_metric_types_2",
+            "23205459504520612073746174657365740a617b613d2262227d20312023207b633d2264227d20310a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_exemplars_on_unallowed_samples_0",
+            "232054595045206120686973746f6772616d0a615f73756d20312023207b613d2262227d20302e350a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_exemplars_on_unallowed_samples_1",
+            "2320545950452061206761756765686973746f6772616d0a615f73756d20312023207b613d2262227d20302e350a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_exemplars_on_unallowed_samples_2",
+            "23205459504520615f6275636b65742067617567650a615f6275636b657420312023207b613d2262227d20302e350a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_exemplars_on_unallowed_samples_3",
+            "232054595045206120636f756e7465720a615f6372656174656420312023207b613d2262227d20302e350a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_grouping_or_ordering_0",
+            "232054595045206120686973746f6772616d0a615f73756d7b613d2231227d20300a615f6275636b65747b613d2232222c6c653d222b496e66227d20300a615f636f756e747b613d2232227d20300a615f73756d7b613d2232227d20300a615f6275636b65747b613d2231222c6c653d222b496e66227d20300a615f636f756e747b613d2231227d20300a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_grouping_or_ordering_1",
+            "232054595045206120686973746f6772616d0a615f6275636b65747b613d2231222c6c653d2231227d20300a615f6275636b65747b613d2232222c6c653d222b496e6622227d20300a615f6275636b65747b613d2231222c6c653d222b496e66227d20300a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_grouping_or_ordering_10",
+            "23205459504520612067617567650a61203020300a6120300a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_grouping_or_ordering_2",
+            "2320545950452061206761756765686973746f6772616d0a615f6773756d7b613d2231227d20300a615f6773756d7b613d2232227d20300a615f67636f756e747b613d2231227d20300a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_grouping_or_ordering_3",
+            "23205459504520612073756d6d6172790a7175616e74696c657b7175616e74696c653d2230227d20300a615f73756d7b613d2231227d20300a7175616e74696c657b7175616e74696c653d2231227d20300a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_grouping_or_ordering_4",
+            "23205459504520612067617567650a612030202d310a612030202d320a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_grouping_or_ordering_5",
+            "23205459504520612067617567650a612030202d310a612030202d312e310a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_grouping_or_ordering_6",
+            "23205459504520612067617567650a61203020310a612030202d310a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_grouping_or_ordering_7",
+            "23205459504520612067617567650a61203020312e310a61203020310a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_grouping_or_ordering_8",
+            "23205459504520612067617567650a61203020310a61203020300a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_grouping_or_ordering_9",
+            "23205459504520612067617567650a6120300a61203020300a2320454f460a",
+            false,
+        ),
+    )
+    list.push(mut rows, ("bad_help_0", "232048454c500a2320454f460a", false))
+    list.push(mut rows, ("bad_help_1", "232048454c50200a2320454f460a", false))
+    list.push(mut rows, ("bad_help_2", "232048454c5020610a2320454f460a", false))
+    list.push(mut rows, ("bad_help_3", "232048454c502061090a2320454f460a", false))
+    list.push(mut rows, ("bad_help_4", "20232048454c502061206d65680a2320454f460a", false))
+    list.push(
+        mut rows,
+        (
+            "bad_histograms_0",
+            "232054595045206120686973746f6772616d0a615f73756d20310a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_histograms_1",
+            "232054595045206120686973746f6772616d0a615f6275636b65747b6c653d222b496e66227d20300a615f73756d20300a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_histograms_10",
+            "232054595045206120686973746f6772616d0a615f6275636b65747b6c653d2231227d20310a615f6275636b65747b6c653d2232227d20310a615f6275636b65747b6c653d222b496e66227d20300a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_histograms_11",
+            "232054595045206120686973746f6772616d0a615f6275636b65747b6c653d222b496e66227d20300a615f636f756e7420310a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_histograms_12",
+            "232054595045206120686973746f6772616d0a615f6275636b65747b6c653d222b494e46227d20300a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_histograms_13",
+            "232054595045206120686973746f6772616d0a615f636f756e7420310a615f6275636b65747b6c653d222b496e66227d20300a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_histograms_14",
+            "2320545950452061206761756765686973746f6772616d0a615f6275636b65747b6c653d222b496e66227d20300a615f67636f756e7420300a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_histograms_2",
+            "232054595045206120686973746f6772616d0a615f6275636b65747b6c653d222b496e66227d20300a615f636f756e7420300a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_histograms_3",
+            "232054595045206120686973746f6772616d0a615f6275636b65747b6c653d222d31227d20300a615f6275636b65747b6c653d222b496e66227d20300a615f73756d20300a615f636f756e7420300a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_histograms_4",
+            "232054595045206120686973746f6772616d0a615f6275636b65747b6c653d222b496e66227d20300a23615f73756d20300a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_histograms_5",
+            "232054595045206120686973746f6772616d0a615f6275636b65747b6c653d222b496e66227d20300a23615f636f756e7420300a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_histograms_6",
+            "2320545950452061206761756765686973746f6772616d0a615f6773756d20310a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_histograms_7",
+            "2320545950452061206761756765686973746f6772616d0a615f6275636b65747b6c653d222b496e66227d20310a615f6773756d202d310a615f67636f756e7420310a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_histograms_8",
+            "2320545950452061206761756765686973746f6772616d0a615f6275636b65747b6c653d222b496e66227d20300a615f6773756d20300a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_histograms_9",
+            "232054595045206120686973746f6772616d0a615f6275636b65747b6c653d2232227d20300a615f6275636b65747b6c653d2231227d20300a615f6275636b65747b6c653d222b496e66227d20300a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_info_and_stateset_values_0",
+            "232054595045206120696e666f0a615f696e666f7b666f6f3d22626172227d20320a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_info_and_stateset_values_1",
+            "23205459504520612073746174657365740a617b613d22626172227d20320a2320454f460a",
+            false,
+        ),
+    )
+    list.push(mut rows, ("bad_invalid_labels_0", "617b313d2231227d20310a2320454f460a", false))
+    list.push(mut rows, ("bad_invalid_labels_1", "617b313d2231227d310a2320454f460a", false))
+    list.push(
+        mut rows,
+        ("bad_invalid_labels_2", "617b613d2231222c613d2231227d20310a2320454f460a", false),
+    )
+    list.push(mut rows, ("bad_invalid_labels_3", "617b613d223122627d20310a2320454f460a", false))
+    list.push(mut rows, ("bad_invalid_labels_4", "617b313d22202320227d20310a2320454f460a", false))
+    list.push(
+        mut rows,
+        ("bad_invalid_labels_5", "617b613d22202320222c613d22202320227d20310a2320454f460a", false),
+    )
+    list.push(mut rows, ("bad_invalid_labels_6", "617b613d22202320227d310a2320454f460a", false))
+    list.push(
+        mut rows,
+        ("bad_invalid_labels_7", "617b613d22202320222c623d7d310a2320454f460a", false),
+    )
+    list.push(mut rows, ("bad_invalid_labels_8", "617b613d2220232022627d310a2320454f460a", false))
+    list.push(mut rows, ("bad_metadata", "2320464f4f206120780a2320454f460a", false))
+    list.push(
+        mut rows,
+        (
+            "bad_metadata_in_wrong_place_0",
+            "232048454c50206120780a6120310a23205459504520612067617567650a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_metadata_in_wrong_place_1",
+            "23205459504520612067617567650a6120310a232048454c5020612067617567650a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_metadata_in_wrong_place_2",
+            "23205459504520615f732067617567650a615f7320310a2320554e495420615f7320730a2320454f460a",
+            false,
+        ),
+    )
+    list.push(mut rows, ("bad_metric_names_0", "306120310a2320454f460a", false))
+    list.push(mut rows, ("bad_metric_names_1", "612e6220310a2320454f460a", false))
+    list.push(mut rows, ("bad_metric_names_2", "612d6220310a2320454f460a", false))
+    list.push(mut rows, ("bad_missing_equal_or_label_value_0", "617b617d20310a2320454f460a", false))
+    list.push(
+        mut rows,
+        ("bad_missing_equal_or_label_value_1", "617b612276616c7565227d20310a2320454f460a", false),
+    )
+    list.push(
+        mut rows,
+        ("bad_missing_equal_or_label_value_2", "617b6122227d20310a2320454f460a", false),
+    )
+    list.push(
+        mut rows,
+        ("bad_missing_equal_or_label_value_3", "617b613d7d20310a2320454f460a", false),
+    )
+    list.push(
+        mut rows,
+        ("bad_missing_equal_or_label_value_4", "617b613d227d20310a2320454f460a", false),
+    )
+    list.push(
+        mut rows,
+        ("bad_missing_or_extra_commas_0", "617b613d223122623d2232227d20310a2320454f460a", false),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_missing_or_extra_commas_1",
+            "617b613d2231222c2c623d2232227d20310a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_missing_or_extra_commas_2",
+            "617b613d2231222c623d2232222c7d20310a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_missing_or_invalid_labels_for_a_type_0",
+            "23205459504520612073756d6d6172790a6120300a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_missing_or_invalid_labels_for_a_type_1",
+            "23205459504520612073756d6d6172790a617b7175616e74696c653d222d31227d20300a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_missing_or_invalid_labels_for_a_type_2",
+            "23205459504520612073756d6d6172790a617b7175616e74696c653d22666f6f227d20300a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_missing_or_invalid_labels_for_a_type_3",
+            "23205459504520612073756d6d6172790a617b7175616e74696c653d22312e3031227d20300a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_missing_or_invalid_labels_for_a_type_4",
+            "23205459504520612073756d6d6172790a617b7175616e74696c653d224e614e227d20300a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_missing_or_invalid_labels_for_a_type_5",
+            "232054595045206120686973746f6772616d0a615f6275636b657420300a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_missing_or_invalid_labels_for_a_type_6",
+            "2320545950452061206761756765686973746f6772616d0a615f6275636b657420300a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_missing_or_invalid_labels_for_a_type_7",
+            "23205459504520612073746174657365740a6120300a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        ("bad_missing_or_wrong_quotes_on_label_value_0", "617b613d317d20310a2320454f460a", false),
+    )
+    list.push(
+        mut rows,
+        ("bad_missing_or_wrong_quotes_on_label_value_1", "617b613d22317d20310a2320454f460a", false),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_missing_or_wrong_quotes_on_label_value_2",
+            "617b613d2731277d20310a2320454f460a",
+            false,
+        ),
+    )
+    list.push(mut rows, ("bad_missing_value_0", "610a2320454f460a", false))
+    list.push(mut rows, ("bad_missing_value_1", "61200a2320454f460a", false))
+    list.push(mut rows, ("bad_no_eof", "", false))
+    list.push(
+        mut rows,
+        ("bad_repeated_metadata_0", "232048454c502061200a232048454c502061200a2320454f460a", false),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_repeated_metadata_1",
+            "232048454c50206120780a232048454c50206120780a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_repeated_metadata_2",
+            "232054595045206120756e74797065640a232054595045206120756e74797065640a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_repeated_metadata_3",
+            "2320554e495420615f7320730a2320554e495420615f7320730a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_stateset_info_values_0",
+            "23205459504520612073746174657365740a6120320a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        ("bad_stateset_info_values_1", "232054595045206120696e666f0a6120320a2320454f460a", false),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_stateset_info_values_2",
+            "23205459504520612073746174657365740a6120322e300a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_stateset_info_values_3",
+            "232054595045206120696e666f0a6120322e300a2320454f460a",
+            false,
+        ),
+    )
+    list.push(mut rows, ("bad_text_after_eof_0", "6120310a2320454f460a626c6168", false))
+    list.push(mut rows, ("bad_text_after_eof_1", "6120310a2320454f46626c6168", false))
+    list.push(mut rows, ("bad_timestamp_0", "612031207a0a2320454f460a", false))
+    list.push(mut rows, ("bad_timestamp_1", "61203120317a0a2320454f460a", false))
+    list.push(mut rows, ("bad_timestamp_2", "61203120315f320a2320454f460a", false))
+    list.push(mut rows, ("bad_timestamp_3", "61203120312e312e310a2320454f460a", false))
+    list.push(mut rows, ("bad_timestamp_4", "612031204e614e0a2320454f460a", false))
+    list.push(mut rows, ("bad_timestamp_5", "61203120496e660a2320454f460a", false))
+    list.push(mut rows, ("bad_timestamp_6", "6120312020496e660a2320454f460a", false))
+    list.push(mut rows, ("bad_timestamp_7", "612031202d496e660a2320454f460a", false))
+    list.push(mut rows, ("bad_timestamp_8", "61203120307831702d330a2320454f460a", false))
+    list.push(mut rows, ("bad_type_0", "2320545950450a2320454f460a", false))
+    list.push(mut rows, ("bad_type_1", "232054595045200a2320454f460a", false))
+    list.push(mut rows, ("bad_type_2", "23205459504520610a2320454f460a", false))
+    list.push(mut rows, ("bad_type_3", "2320545950452061090a2320454f460a", false))
+    list.push(mut rows, ("bad_type_4", "2320545950452061206d65680a2320454f460a", false))
+    list.push(mut rows, ("bad_type_5", "2320545950452061206d6568200a2320454f460a", false))
+    list.push(mut rows, ("bad_type_6", "2320545950452061206761756765200a2320454f460a", false))
+    list.push(mut rows, ("bad_type_7", "232054595045206120756e74797065640a2320454f460a", false))
+    list.push(mut rows, ("bad_unit_0", "2320554e49540a2320454f460a", false))
+    list.push(mut rows, ("bad_unit_1", "2320554e4954200a2320454f460a", false))
+    list.push(mut rows, ("bad_unit_2", "2320554e495420610a2320454f460a", false))
+    list.push(mut rows, ("bad_unit_3", "2320554e49542061090a2320454f460a", false))
+    list.push(mut rows, ("bad_unit_4", "2320554e49542061207365636f6e64730a2320454f460a", false))
+    list.push(
+        mut rows,
+        ("bad_unit_5", "2320554e495420615f7365636f6e6473207365636f6e6473200a2320454f460a", false),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_unit_6",
+            "23205459504520785f7520696e666f0a2320554e495420785f7520750a2320454f460a",
+            false,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "bad_unit_7",
+            "23205459504520785f752073746174657365740a2320554e495420785f7520750a2320454f460a",
+            false,
+        ),
+    )
+    list.push(mut rows, ("bad_value_0", "6120610a2320454f460a", false))
+    list.push(mut rows, ("bad_value_1", "612020310a2320454f460a", false))
+    list.push(mut rows, ("bad_value_10", "61203058310a2320454f460a", false))
+    list.push(mut rows, ("bad_value_11", "6120306f310a2320454f460a", false))
+    list.push(mut rows, ("bad_value_12", "6120304f310a2320454f460a", false))
+    list.push(mut rows, ("bad_value_2", "612031090a2320454f460a", false))
+    list.push(mut rows, ("bad_value_3", "612031200a2320454f460a", false))
+    list.push(mut rows, ("bad_value_4", "6120315f320a2320454f460a", false))
+    list.push(mut rows, ("bad_value_5", "6120307831702d330a2320454f460a", false))
+    list.push(mut rows, ("bad_value_6", "6120307831502d330a2320454f460a", false))
+    list.push(mut rows, ("bad_value_7", "61203062310a2320454f460a", false))
+    list.push(mut rows, ("bad_value_8", "61203042310a2320454f460a", false))
+    list.push(mut rows, ("bad_value_9", "61203078310a2320454f460a", false))
+    list.push(
+        mut rows,
+        (
+            "counter_exemplars",
+            "232054595045206120636f756e7465720a232048454c5020612068656c700a615f746f74616c2030203132332023207b613d2262227d20302e350a2320454f460a",
+            true,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "counter_exemplars_empty_brackets",
+            "232054595045206120636f756e7465720a232048454c5020612068656c700a615f746f74616c7b7d2030203132332023207b613d2262227d20302e350a2320454f460a",
+            true,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "counter_unit",
+            "232048454c502063635f7365636f6e6473204120636f756e7465720a2320545950452063635f7365636f6e647320636f756e7465720a2320554e49542063635f7365636f6e6473207365636f6e64730a63635f7365636f6e64735f746f74616c20312e300a63635f7365636f6e64735f63726561746564203132332e3435360a2320454f460a",
+            true,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "duplicate_timestamps_0",
+            "23205459504520612067617567650a232048454c5020612068656c700a617b613d2231222c666f6f3d22626172227d203120302e303030303030303030300a617b613d2231222c666f6f3d22626172227d203220302e303030303030303030310a617b613d2231222c666f6f3d22626172227d203320302e303030303030303031300a617b613d2232222c666f6f3d22626172227d203420302e303030303030303030300a617b613d2232222c666f6f3d22626172227d203520302e303030303030303030310a2320454f460a",
+            true,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "duplicate_timestamps_1",
+            "23205459504520612067617567650a232048454c5020612068656c700a617b613d2231222c666f6f3d22626172227d203120300a617b613d2231222c666f6f3d22626172227d203220300a617b613d2231222c666f6f3d22626172227d203320300a617b613d2232222c666f6f3d22626172227d203420300a617b613d2232222c666f6f3d22626172227d203520300a2320454f460a",
+            true,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "empty_brackets",
+            "232054595045206120636f756e7465720a232048454c5020612068656c700a615f746f74616c7b7d20310a2320454f460a",
+            true,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "empty_help",
+            "232054595045206120636f756e7465720a232048454c502061200a615f746f74616c20310a2320454f460a",
+            true,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "empty_label",
+            "232054595045206120636f756e7465720a232048454c5020612068656c700a615f746f74616c7b666f6f3d22626172227d20310a615f746f74616c7b666f6f3d22227d20320a2320454f460a",
+            true,
+        ),
+    )
+    list.push(
+        mut rows,
+        ("empty_metadata", "232048454c502061200a2320554e49542061200a2320454f460a", true),
+    )
+    list.push(
+        mut rows,
+        (
+            "escaping",
+            "232054595045206120636f756e7465720a232048454c5020612068655c6e5c5c6c5c74700a615f746f74616c7b666f6f3d22625c22615c6e72227d20310a615f746f74616c7b666f6f3d22625c5c615c7a227d20320a615f746f74616c7b666f6f3d22625c22615c6e72202320227d20330a615f746f74616c7b666f6f3d22625c5c615c7a202320227d20340a2320454f460a",
+            true,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "exemplars_wide_chars",
+            "232054595045206120686973746f6772616d0a615f6275636b65747b6c653d222b496e66227d20312023207b613d22e29883333435363738393031323334353637383930313233343536373839303132333435363738393031323334353637383930313233343536373839303132333435363738393031323334353637383930313233343536373839303132333435363738393031323334353637383930313233343536373839303132333435363738227d203120310a2320454f460a",
+            true,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "exemplars_with_hash_in_label_values",
+            "232054595045206120686973746f6772616d0a232048454c5020612068656c700a615f6275636b65747b6c653d22312e30222c666f6f3d22626172202320227d20302023207b613d2262222c666f6f3d22626172202320626172227d20302e350a615f6275636b65747b6c653d22322e30222c666f6f3d22626172202320227d20322023207b613d2263222c666f6f3d22626172202320626172227d20302e350a615f6275636b65747b6c653d222b496e66222c666f6f3d22626172202320227d20332023207b613d2264222c666f6f3d22626172202320626172227d20340a2320454f460a",
+            true,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "float_gauge",
+            "23205459504520612067617567650a232048454c5020612068656c700a6120312e320a2320454f460a",
+            true,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "gaugehistogram_exemplars",
+            "2320545950452061206761756765686973746f6772616d0a232048454c5020612068656c700a615f6275636b65747b6c653d22312e30227d2030203132332023207b613d2262227d20302e350a615f6275636b65747b6c653d22322e30227d2032203132332023207b613d2263227d20302e350a615f6275636b65747b6c653d222b496e66227d2033203132332023207b613d2264227d2034203132330a2320454f460a",
+            true,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "hash_in_label_value",
+            "232054595045206120636f756e7465720a232048454c5020612068656c700a615f746f74616c7b666f6f3d22666f6f202320626172227d20310a615f746f74616c7b666f6f3d227d20666f6f202320626172202320227d20310a2320454f460a",
+            true,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "help_escaping",
+            "23205459504520613020636f756e7465720a232048454c5020613020666f6f0a61305f746f74616c7b666f6f3d22626172227d20310a23205459504520613120636f756e7465720a232048454c50206131205c666f6f0a61315f746f74616c7b666f6f3d22626172227d20310a23205459504520613220636f756e7465720a232048454c50206132205c5c666f6f0a61325f746f74616c7b666f6f3d22626172227d20310a23205459504520613320636f756e7465720a232048454c5020613320666f6f5c5c0a61335f746f74616c7b666f6f3d22626172227d20310a23205459504520613420636f756e7465720a232048454c50206134205c5c0a61345f746f74616c7b666f6f3d22626172227d20310a23205459504520613520636f756e7465720a232048454c50206135205c6e0a61355f746f74616c7b666f6f3d22626172227d20310a23205459504520613620636f756e7465720a232048454c50206136205c5c6e0a61365f746f74616c7b666f6f3d22626172227d20310a23205459504520613720636f756e7465720a232048454c50206137205c5c5c6e0a61375f746f74616c7b666f6f3d22626172227d20310a23205459504520613820636f756e7465720a232048454c50206138205c220a61385f746f74616c7b666f6f3d22626172227d20310a23205459504520613920636f756e7465720a232048454c50206139205c5c220a61395f746f74616c7b666f6f3d22626172227d20310a2320454f460a",
+            true,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "histogram_exemplars",
+            "232054595045206120686973746f6772616d0a232048454c5020612068656c700a615f6275636b65747b6c653d22312e30227d20302023207b613d2262227d20302e350a615f6275636b65747b6c653d22322e30227d20322023207b613d2263227d20302e350a615f6275636b65747b6c653d222b496e66227d20332023207b613d2232333435363738393031323334353637383930313233343536373839303132333435363738393031323334353637383930313233343536373839303132333435363738393031323334353637383930313233343536373839303132333435363738393031323334353637383930313233343536373839303132333435363738227d2034203132330a2320454f460a",
+            true,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "histogram_noncanonical",
+            "232054595045206120686973746f6772616d0a232048454c5020612068656c700a615f6275636b65747b6c653d2230227d20300a615f6275636b65747b6c653d22302e3030303030303030303031227d20300a615f6275636b65747b6c653d22302e30303030303030303031227d20300a615f6275636b65747b6c653d2231652d3034227d20300a615f6275636b65747b6c653d22312e31652d34227d20300a615f6275636b65747b6c653d22312e31652d33227d20300a615f6275636b65747b6c653d22312e31652d32227d20300a615f6275636b65747b6c653d2231227d20300a615f6275636b65747b6c653d2231652b3035227d20300a615f6275636b65747b6c653d223130303030303030303030227d20300a615f6275636b65747b6c653d223130303030303030303030302e30227d20300a615f6275636b65747b6c653d222b496e66227d20330a615f636f756e7420330a615f73756d20320a2320454f460a",
+            true,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "info_timestamps",
+            "232054595045206120696e666f0a232048454c5020612068656c700a615f696e666f7b613d2231222c666f6f3d22626172227d203120310a615f696e666f7b613d2232222c666f6f3d22626172227d203120300a2320454f460a",
+            true,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "label_escaping",
+            "23205459504520613020636f756e7465720a232048454c502061302068656c700a61305f746f74616c7b666f6f3d22666f6f222c6261723d2262617a227d20310a23205459504520613120636f756e7465720a232048454c502061312068656c700a61315f746f74616c7b666f6f3d225c666f6f222c6261723d2262617a227d20310a23205459504520613220636f756e7465720a232048454c502061322068656c700a61325f746f74616c7b666f6f3d225c5c666f6f222c6261723d2262617a227d20310a23205459504520613320636f756e7465720a232048454c502061332068656c700a61335f746f74616c7b666f6f3d22666f6f5c5c222c6261723d2262617a227d20310a23205459504520613420636f756e7465720a232048454c502061342068656c700a61345f746f74616c7b666f6f3d225c5c222c6261723d2262617a227d20310a23205459504520613520636f756e7465720a232048454c502061352068656c700a61355f746f74616c7b666f6f3d225c6e222c6261723d2262617a227d20310a23205459504520613620636f756e7465720a232048454c502061362068656c700a61365f746f74616c7b666f6f3d225c5c6e222c6261723d2262617a227d20310a23205459504520613720636f756e7465720a232048454c502061372068656c700a61375f746f74616c7b666f6f3d225c5c5c6e222c6261723d2262617a227d20310a23205459504520613820636f756e7465720a232048454c502061382068656c700a61385f746f74616c7b666f6f3d225c22222c6261723d2262617a227d20310a23205459504520613920636f756e7465720a232048454c502061392068656c700a61395f746f74616c7b666f6f3d225c5c5c22222c6261723d2262617a227d20310a2320454f460a",
+            true,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "labels_and_infinite",
+            "23205459504520612067617567650a232048454c5020612068656c700a617b666f6f3d22626172227d202b496e660a617b666f6f3d2262617a227d202d496e660a2320454f460a",
+            true,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "labels_with_curly_braces",
+            "232054595045206120636f756e7465720a232048454c5020612068656c700a615f746f74616c7b666f6f3d22626172222c6261723d22627b617d7a227d20310a2320454f460a",
+            true,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "leading_zeros_float_gauge",
+            "23205459504520612067617567650a232048454c5020612068656c700a6120303030303030303030303030303030303030303030303030303030303030303030303030303030303030312e32652d310a2320454f460a",
+            true,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "leading_zeros_simple_gauge",
+            "23205459504520612067617567650a232048454c5020612068656c700a6120303030303030303030303030303030303030303030303030303030303030303030303030303030303030310a2320454f460a",
+            true,
+        ),
+    )
+    list.push(mut rows, ("nan", "61204e614e0a2320454f460a", true))
+    list.push(
+        mut rows,
+        (
+            "nan_gauge",
+            "23205459504520612067617567650a232048454c5020612068656c700a61204e614e0a2320454f460a",
+            true,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "negative_bucket_gaugehistogram",
+            "2320545950452061206761756765686973746f6772616d0a232048454c5020612068656c700a615f6275636b65747b6c653d222d312e30227d20310a615f6275636b65747b6c653d22312e30227d20320a615f6275636b65747b6c653d222b496e66227d20330a615f67636f756e7420330a615f6773756d202d350a2320454f460a",
+            true,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "negative_bucket_histogram",
+            "232054595045206120686973746f6772616d0a232048454c5020612068656c700a615f6275636b65747b6c653d222d312e30227d20300a615f6275636b65747b6c653d22312e30227d20310a615f6275636b65747b6c653d222b496e66227d20330a2320454f460a",
+            true,
+        ),
+    )
+    list.push(mut rows, ("no_metadata", "6120310a2320454f460a", true))
+    list.push(
+        mut rows,
+        (
+            "no_newline_after_eof",
+            "23205459504520612067617567650a232048454c5020612068656c700a6120310a2320454f46",
+            true,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "null_byte",
+            "232054595045206120636f756e7465720a232048454c502061206865006c700a2320454f460a",
+            true,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "roundtrip",
+            "232048454c5020676f5f67635f6475726174696f6e5f7365636f6e647320412073756d6d617279206f662074686520474320696e766f636174696f6e206475726174696f6e732e0a23205459504520676f5f67635f6475726174696f6e5f7365636f6e64732073756d6d6172790a676f5f67635f6475726174696f6e5f7365636f6e64737b7175616e74696c653d22302e30227d20302e3031333330303635363030303030303030310a676f5f67635f6475726174696f6e5f7365636f6e64737b7175616e74696c653d22302e3235227d20302e3031333633383733360a676f5f67635f6475726174696f6e5f7365636f6e64737b7175616e74696c653d22302e35227d20302e3031333735393930360a676f5f67635f6475726174696f6e5f7365636f6e64737b7175616e74696c653d22302e3735227d20302e3031333936323036360a676f5f67635f6475726174696f6e5f7365636f6e64737b7175616e74696c653d22312e30227d20302e3032313338333534303030303030303030330a676f5f67635f6475726174696f6e5f7365636f6e64735f73756d2035362e31323930343738350a676f5f67635f6475726174696f6e5f7365636f6e64735f636f756e7420373437362e300a232048454c5020676f5f676f726f7574696e6573204e756d626572206f6620676f726f7574696e657320746861742063757272656e746c792065786973742e0a23205459504520676f5f676f726f7574696e65732067617567650a676f5f676f726f7574696e6573203136362e300a232048454c502070726f6d6574686575735f6c6f63616c5f73746f726167655f696e646578696e675f62617463685f6475726174696f6e5f6d696c6c697365636f6e6473205175616e74696c657320666f7220626174636820696e646578696e67206475726174696f6e20696e206d696c6c697365636f6e64732e0a2320545950452070726f6d6574686575735f6c6f63616c5f73746f726167655f696e646578696e675f62617463685f6475726174696f6e5f6d696c6c697365636f6e64732073756d6d6172790a70726f6d6574686575735f6c6f63616c5f73746f726167655f696e646578696e675f62617463685f6475726174696f6e5f6d696c6c697365636f6e64737b7175616e74696c653d22302e35227d204e614e0a70726f6d6574686575735f6c6f63616c5f73746f726167655f696e646578696e675f62617463685f6475726174696f6e5f6d696c6c697365636f6e64737b7175616e74696c653d22302e39227d204e614e0a70726f6d6574686575735f6c6f63616c5f73746f726167655f696e646578696e675f62617463685f6475726174696f6e5f6d696c6c697365636f6e64737b7175616e74696c653d22302e3939227d204e614e0a70726f6d6574686575735f6c6f63616c5f73746f726167655f696e646578696e675f62617463685f6475726174696f6e5f6d696c6c697365636f6e64735f73756d203837312e353636353934393939393939390a70726f6d6574686575735f6c6f63616c5f73746f726167655f696e646578696e675f62617463685f6475726174696f6e5f6d696c6c697365636f6e64735f636f756e74203232392e300a232048454c502070726f636573735f6370755f7365636f6e647320546f74616c207573657220616e642073797374656d204350552074696d65207370656e7420696e207365636f6e64732e0a2320545950452070726f636573735f6370755f7365636f6e647320636f756e7465720a70726f636573735f6370755f7365636f6e64735f746f74616c2032393332332e340a232048454c502070726f636573735f7669727475616c5f6d656d6f72795f6279746573205669727475616c206d656d6f72792073697a6520696e2062797465732e0a2320545950452070726f636573735f7669727475616c5f6d656d6f72795f62797465732067617567650a70726f636573735f7669727475616c5f6d656d6f72795f627974657320322e343738323638343136652b30390a232048454c502070726f6d6574686575735f6275696c645f696e666f2041206d65747269632077697468206120636f6e7374616e74202731272076616c7565206c6162656c65642062792076657273696f6e2c207265766973696f6e2c20616e64206272616e63682066726f6d2077686963682050726f6d65746865757320776173206275696c742e0a2320545950452070726f6d6574686575735f6275696c645f696e666f2067617567650a70726f6d6574686575735f6275696c645f696e666f7b6272616e63683d2248454144222c7265766973696f6e3d2265663137366535222c76657273696f6e3d22302e31362e30726331227d20312e300a232048454c502070726f6d6574686575735f6c6f63616c5f73746f726167655f6368756e6b5f6f70732054686520746f74616c206e756d626572206f66206368756e6b206f7065726174696f6e7320627920746865697220747970652e0a2320545950452070726f6d6574686575735f6c6f63616c5f73746f726167655f6368756e6b5f6f707320636f756e7465720a70726f6d6574686575735f6c6f63616c5f73746f726167655f6368756e6b5f6f70735f746f74616c7b747970653d22636c6f6e65227d2032382e300a70726f6d6574686575735f6c6f63616c5f73746f726167655f6368756e6b5f6f70735f746f74616c7b747970653d22637265617465227d203939373834342e300a70726f6d6574686575735f6c6f63616c5f73746f726167655f6368756e6b5f6f70735f746f74616c7b747970653d2264726f70227d20312e333435373538652b30360a70726f6d6574686575735f6c6f63616c5f73746f726167655f6368756e6b5f6f70735f746f74616c7b747970653d226c6f6164227d20313634312e300a70726f6d6574686575735f6c6f63616c5f73746f726167655f6368756e6b5f6f70735f746f74616c7b747970653d2270657273697374227d203938313430382e300a70726f6d6574686575735f6c6f63616c5f73746f726167655f6368756e6b5f6f70735f746f74616c7b747970653d2270696e227d2033323636322e300a70726f6d6574686575735f6c6f63616c5f73746f726167655f6368756e6b5f6f70735f746f74616c7b747970653d227472616e73636f6465227d203938303138302e300a70726f6d6574686575735f6c6f63616c5f73746f726167655f6368756e6b5f6f70735f746f74616c7b747970653d22756e70696e227d2033323636322e300a232048454c5020666f6f20686973746f6772616d2054657374696e6720686973746f6772616d206275636b6574730a23205459504520666f6f20686973746f6772616d0a666f6f5f6275636b65747b6c653d22302e30227d20302e300a666f6f5f6275636b65747b6c653d2231652d3035227d20302e300a666f6f5f6275636b65747b6c653d22302e30303031227d20302e300a666f6f5f6275636b65747b6c653d22302e31227d20382e300a666f6f5f6275636b65747b6c653d22312e30227d2031302e300a666f6f5f6275636b65747b6c653d2231302e30227d2031372e300a666f6f5f6275636b65747b6c653d223130303030302e30227d2031372e300a666f6f5f6275636b65747b6c653d2231652b3036227d2031372e300a666f6f5f6275636b65747b6c653d22312e3535353535353535353535353532652b3036227d2031372e300a666f6f5f6275636b65747b6c653d2231652b3233227d2031372e300a666f6f5f6275636b65747b6c653d222b496e66227d2031372e300a666f6f5f636f756e742031372e300a666f6f5f73756d203332343738392e330a666f6f5f6372656174656420312e353230343330303030313233652b30390a232048454c502062617220686973746f6772616d2054657374696e672077697468206c6162656c730a2320545950452062617220686973746f6772616d0a6261725f6275636b65747b613d2262222c6c653d222b496e66227d20302e300a6261725f6275636b65747b613d2263222c6c653d222b496e66227d20302e300a2320454f460a",
+            true,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "simple_counter",
+            "232054595045206120636f756e7465720a232048454c5020612068656c700a615f746f74616c20310a2320454f460a",
+            true,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "simple_gauge",
+            "23205459504520612067617567650a232048454c5020612068656c700a6120310a2320454f460a",
+            true,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "simple_gaugehistogram",
+            "2320545950452061206761756765686973746f6772616d0a232048454c5020612068656c700a615f6275636b65747b6c653d22312e30227d20300a615f6275636b65747b6c653d222b496e66227d20330a615f67636f756e7420330a615f6773756d20320a2320454f460a",
+            true,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "simple_histogram",
+            "232054595045206120686973746f6772616d0a232048454c5020612068656c700a615f6275636b65747b6c653d22312e30227d20300a615f6275636b65747b6c653d222b496e66227d20330a615f636f756e7420330a615f73756d20320a2320454f460a",
+            true,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "simple_stateset",
+            "23205459504520612073746174657365740a232048454c5020612068656c700a617b613d22626172227d20300a617b613d22666f6f227d20312e300a2320454f460a",
+            true,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "simple_summary",
+            "23205459504520612073756d6d6172790a232048454c5020612068656c700a615f636f756e7420310a615f73756d20320a2320454f460a",
+            true,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "summary_quantiles",
+            "23205459504520612073756d6d6172790a232048454c5020612068656c700a615f636f756e7420310a615f73756d20320a617b7175616e74696c653d22302e35227d20302e370a617b7175616e74696c653d2231227d20302e380a2320454f460a",
+            true,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "timestamps",
+            "232054595045206120636f756e7465720a232048454c5020612068656c700a615f746f74616c7b666f6f3d2231227d2031203030300a615f746f74616c7b666f6f3d2232227d203120302e300a615f746f74616c7b666f6f3d2233227d203120312e310a615f746f74616c7b666f6f3d2234227d20312031323334353637383930313233343536373839302e313233343536373839300a615f746f74616c7b666f6f3d2235227d203120312e3565330a232054595045206220636f756e7465720a232048454c5020622068656c700a625f746f74616c203220313233343536373839300a2320454f460a",
+            true,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "type_help_switched",
+            "232048454c5020612068656c700a232054595045206120636f756e7465720a615f746f74616c20310a2320454f460a",
+            true,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "uint64_counter",
+            "232054595045206120636f756e7465720a232048454c5020612068656c700a615f746f74616c20393232333337323033363835343737353830380a2320454f460a",
+            true,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "unit_gauge",
+            "23205459504520615f7365636f6e64732067617567650a2320554e495420615f7365636f6e6473207365636f6e64730a232048454c5020615f7365636f6e64732068656c700a615f7365636f6e647320310a2320454f460a",
+            true,
+        ),
+    )
+    list.push(
+        mut rows,
+        (
+            "untyped",
+            "232048454c502072656469735f636f6e6e65637465645f636c69656e747320526564697320636f6e6e656374656420636c69656e74730a2320545950452072656469735f636f6e6e65637465645f636c69656e747320756e6b6e6f776e0a72656469735f636f6e6e65637465645f636c69656e74737b696e7374616e63653d22726f7567682d736e6f77666c616b652d776562222c706f72743d2236333830227d2031302e300a72656469735f636f6e6e65637465645f636c69656e74737b696e7374616e63653d22726f7567682d736e6f77666c616b652d776562222c706f72743d2236333831227d2031322e300a2320454f460a",
+            true,
+        ),
+    )
+    rows
+}

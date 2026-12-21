@@ -469,3 +469,53 @@ fn counts_do_not_round_through_binary64() -> Result[(), ()] {
     )
     Ok(())
 }
+
+// Valid upstream cases that need families or sample forms the registry model does not carry.
+fn openmetrics_unsupported(name: String) -> Option[String] {
+    match name {
+        "counter_exemplars"
+            | "counter_exemplars_empty_brackets"
+            | "exemplars_wide_chars"
+            | "exemplars_with_hash_in_label_values"
+            | "gaugehistogram_exemplars"
+            | "histogram_exemplars" => Some("exemplars"),
+        "simple_gaugehistogram" | "negative_bucket_gaugehistogram" => Some("gaugehistogram"),
+        "simple_summary" | "summary_quantiles" | "roundtrip" => Some("summary"),
+        "simple_stateset" => Some("stateset"),
+        "info_timestamps" => Some("info"),
+        "counter_unit" => Some("_created samples"),
+        "duplicate_timestamps_0" | "duplicate_timestamps_1" => Some("several samples per series"),
+        "timestamps" => Some("fractional and beyond-i64 timestamps"),
+        _ => None,
+    }
+}
+
+/// OpenMetrics 1.0: each prometheus/OpenMetrics parser case parses exactly when upstream
+/// says it should.
+@test
+fn openmetrics_parser_cases_match_upstream_verdicts() {
+    let mut bad = string.new()
+    let mut checked = 0u64
+    for (name, text_hex, should_parse) in openmetrics_parser_rows() {
+        if option.is_some(openmetrics_unsupported(name)) {
+            continue
+        }
+        let Ok(raw) = std.hex.decode_string(text_hex) else {
+            fail("a fixture row is not base16")
+        }
+        let parsed = match expfmt.parse_openmetrics(std.utf8.lossy(raw)) {
+            Ok(_) => true,
+            Error(_) => false,
+        }
+        if parsed != should_parse {
+            string.push(mut bad, "\(name) ")
+        }
+        checked += 1
+    }
+    if !string.is_empty(bad) {
+        fail("verdicts differ: \(bad)")
+    }
+    if checked != 194 {
+        fail("OpenMetrics e03cda2 has 211 text parser cases, 17 of them unsupported")
+    }
+}

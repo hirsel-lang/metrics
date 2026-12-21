@@ -37,6 +37,23 @@ fn word(s: String, mut i: u64) -> View[String] in s {
     string.slice(s, start, i)
 }
 
+fn token(s: String, mut i: u64) -> View[String] in s {
+    let b = string.as_bytes(s)
+    let start = i
+    while i < list.len(b) && b[i] != b' ' {
+        i += 1
+    }
+    string.slice(s, start, i)
+}
+
+fn separator(b: Bytes, mut i: u64) -> Result[(), Problem] {
+    if i >= list.len(b) || b[i] != b' ' {
+        return Error(Syntax)
+    }
+    i += 1
+    Ok(())
+}
+
 fn decoded(s: String, mut i: u64, quoted: bool, open: bool) -> Result[String, Problem] {
     let b = string.as_bytes(s)
     let mut start = i
@@ -54,11 +71,20 @@ fn decoded(s: String, mut i: u64, quoted: bool, open: bool) -> Result[String, Pr
             if i == list.len(b) {
                 return Error(InvalidEscape)
             }
-            match b[i] {
-                b'n' => string.push(mut out, "\n"),
-                b'\\' => string.push(mut out, "\\"),
-                b'"' if quoted || open => string.push(mut out, "\""),
-                _ => return Error(InvalidEscape),
+            let e = b[i]
+            if e == b'n' {
+                string.push(mut out, "\n")
+            } else if e == b'\\' {
+                string.push(mut out, "\\")
+            } else if e == b'"' && (quoted || open) {
+                string.push(mut out, "\"")
+            } else if open {
+                // OpenMetrics keeps an unknown escape verbatim.
+                start = i - 1
+                i += 1
+                continue
+            } else {
+                return Error(InvalidEscape)
             }
             start = i + 1
         }
@@ -324,6 +350,9 @@ fn family(mut parser: Parser, name: String) -> Result[u64, Problem] {
 fn metadata(mut parser: Parser, s: String, mut i: u64) -> Result[(), Problem] {
     let b = string.as_bytes(s)
     i += 1
+    if parser.open {
+        return open_metadata(mut parser, s, mut i)
+    }
     let directive = word(s, mut i)
     if directive == "EOF" {
         return Error(EndMarker)
@@ -337,6 +366,53 @@ fn metadata(mut parser: Parser, s: String, mut i: u64) -> Result[(), Problem] {
     }
     let k = family(mut parser, name)?
     i += 1
+    let value = if directive == "HELP" {
+        string.slice(s, i, i)
+    } else {
+        word(s, mut i)
+    }
+    if directive != "HELP" {
+        spaces(b, mut i)
+        if i != list.len(b) {
+            return Error(InvalidMetadata)
+        }
+    }
+    apply_metadata(mut parser, k, directive, s, mut i, value)
+}
+
+// OpenMetrics metadata is exactly `# DIRECTIVE SP name SP value`, only before the family's samples.
+fn open_metadata(mut parser: Parser, s: String, mut i: u64) -> Result[(), Problem] {
+    let b = string.as_bytes(s)
+    separator(b, mut i)?
+    let directive = token(s, mut i)
+    if directive == "EOF" {
+        return Error(EndMarker)
+    }
+    if directive != "TYPE" && directive != "HELP" && directive != "UNIT" {
+        return Error(Syntax)
+    }
+    separator(b, mut i)?
+    let name = token(s, mut i)
+    let k = family(mut parser, name)?
+    if list.len(parser.items[k].family.points) > 0 {
+        return Error(InvalidMetadata)
+    }
+    separator(b, mut i)?
+    let value = string.slice(s, i, list.len(b))
+    if directive == "TYPE" && value == "untyped" {
+        return Error(InvalidMetadata)
+    }
+    apply_metadata(mut parser, k, directive, s, mut i, value)
+}
+
+fn apply_metadata(
+    mut parser: Parser,
+    k: u64,
+    directive: String,
+    s: String,
+    mut i: u64,
+    value: String,
+) -> Result[(), Problem] {
     if directive == "HELP" {
         if option.is_some(parser.items[k].family.help) {
             return Error(Duplicate)
@@ -344,16 +420,11 @@ fn metadata(mut parser: Parser, s: String, mut i: u64) -> Result[(), Problem] {
         let help = decoded(s, mut i, false, parser.open)?
         parser.items[k].family.help = Some(take help)
     } else {
-        let value = word(s, mut i)
-        spaces(b, mut i)
-        if i != list.len(b) {
-            return Error(InvalidMetadata)
-        }
         if directive == "UNIT" {
             if option.is_some(parser.items[k].family.unit) {
                 return Error(Duplicate)
             }
-            if value != "" && !registry.valid_unit(name, value) {
+            if value != "" && !registry.valid_unit(parser.items[k].family.name, value) {
                 return Error(InvalidMetadata)
             }
             parser.items[k].family.unit = Some(string.from(value))
@@ -506,6 +577,9 @@ fn record(
             if part == Scalar {
                 return Error(Duplicate)
             }
+            if open && id + 1 != list.len(builder.family.points) {
+                return Error(InvalidHistogram)
+            }
             if builder.family.points[id].timestamp != stamp {
                 return Error(InvalidTimestamp)
             }
@@ -549,6 +623,9 @@ fn parse_line(mut parser: Parser, s: String) -> Result[(), Problem] {
     let b = string.as_bytes(s)
     let n = list.len(b)
     let mut i = 0u64
+    if parser.open && (n == 0 || whitespace(b[0])) {
+        return Error(Syntax)
+    }
     spaces(b, mut i)
     if i == n {
         return Ok(())
@@ -564,7 +641,9 @@ fn parse_line(mut parser: Parser, s: String) -> Result[(), Problem] {
     if !validate.metric_name(name) {
         return Error(InvalidName)
     }
-    spaces(b, mut i)
+    if !parser.open {
+        spaces(b, mut i)
+    }
     let labels = if i < n && b[i] == b'{' {
         let pairs = label_set(s, mut i, parser.open)?
         if parser.open && i < n && !whitespace(b[i]) {
@@ -574,9 +653,39 @@ fn parse_line(mut parser: Parser, s: String) -> Result[(), Problem] {
     } else {
         list.new()
     }
-    let text = word(s, mut i)
-    let ts = word(s, mut i)
-    spaces(b, mut i)
+    let mut text_start = i
+    let mut text_end = i
+    let mut ts_start = i
+    let mut ts_end = i
+    if parser.open {
+        separator(b, mut i)?
+        text_start = i
+        let _ = token(s, mut i)
+        text_end = i
+        ts_start = i
+        ts_end = i
+        if i < n {
+            separator(b, mut i)?
+            ts_start = i
+            let _ = token(s, mut i)
+            ts_end = i
+            if ts_start == ts_end {
+                return Error(Syntax)
+            }
+        }
+    } else {
+        spaces(b, mut i)
+        text_start = i
+        let _ = word(s, mut i)
+        text_end = i
+        spaces(b, mut i)
+        ts_start = i
+        let _ = word(s, mut i)
+        ts_end = i
+        spaces(b, mut i)
+    }
+    let text = string.slice(s, text_start, text_end)
+    let ts = string.slice(s, ts_start, ts_end)
     if i != n || text == "" {
         return Error(Syntax)
     }
