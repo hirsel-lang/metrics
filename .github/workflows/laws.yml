@@ -18,8 +18,23 @@ concurrency:
 
 jobs:
   laws:
-    uses: hirsel-lang/.github/.github/workflows/package-laws.yml@bf44d0a19ff846c0a2dfbd813923d78e57371560
+    uses: hirsel-lang/.github/.github/workflows/package-laws.yml@de81aaf202f6e4f8bf4fd2fd3b3295b92bf8b273
     with:
       required: |
         hirsel.ai/metrics@1/laws/openmetrics_parser_cases_match_upstream_verdicts
+        hirsel.ai/metrics@1/laws/boundaries_are_finite_strict_and_distinct
+        hirsel.ai/metrics@1/laws/counts_do_not_round_through_binary64
+        hirsel.ai/metrics@1/laws/cumulative_buckets_and_unit
+        hirsel.ai/metrics@1/laws/gauge_escaped_help_and_labels_special_values
+        hirsel.ai/metrics@1/laws/histogram_vectors_and_canonical_thresholds
+        hirsel.ai/metrics@1/laws/malformed_histogram_components
+        hirsel.ai/metrics@1/laws/malformed_openmetrics_and_end_markers
+        hirsel.ai/metrics@1/laws/malformed_samples_and_metadata_report_the_line
+        hirsel.ai/metrics@1/laws/names_and_labels
+        hirsel.ai/metrics@1/laws/openmetrics_counter_unit_and_timestamps
+        hirsel.ai/metrics@1/laws/parser_limits_are_explicit
+        hirsel.ai/metrics@1/laws/prometheus_counter_escapes_whitespace_and_timestamp
+        hirsel.ai/metrics@1/laws/prometheus_names_comments_and_numeric_forms
+        hirsel.ai/metrics@1/laws/registered_families_and_series_are_ordered
+        hirsel.ai/metrics@1/laws/rejected_updates_are_atomic
       floors: '{".": 16}'
