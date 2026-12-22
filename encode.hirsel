@@ -12,11 +12,12 @@ fn number(mut out: String, x: f64, open: bool) {
             },
         )
     }
-    let (c, p) = float.shortest64(x)
-    let digits = "\(c)"
-    let n = string.byte_len(digits)
-    let exp = p + (int.narrow(n) : i64) - 1
-    if exp < -4 || exp >= 6 {
+    let size = float.abs(x)
+    if float.ge(size, 1.0e6) || (float.lt(size, 1.0e-4) && float.gt(size, 0.0)) {
+        let (c, p) = float.shortest64(x)
+        let digits = "\(c)"
+        let n = string.byte_len(digits)
+        let exp = p + (int.narrow(n) : i64) - 1
         if float.is_sign_negative(x) {
             string.push(mut out, "-")
         }

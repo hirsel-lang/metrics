@@ -24,6 +24,15 @@ pub fn label_name(name: String, allow_reserved: bool) -> bool {
     valid(name, false) && (allow_reserved || !string.starts_with(name, "__"))
 }
 
+pkg fn canonical(labels: List[(String, String)], allow_reserved: bool) -> bool {
+    for i in 0u64 .. list.len(labels) {
+        if !label_name(labels[i].0, allow_reserved) || (i > 0 && labels[i - 1].0 >= labels[i].0) {
+            return false
+        }
+    }
+    true
+}
+
 pub fn canonical_labels(
     labels: List[(String, String)],
     allow_reserved: bool,

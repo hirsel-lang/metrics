@@ -55,18 +55,37 @@ pub type MetricFamily: shareable + send {
     points: List[Point]
 }
 
-pub opaque type Registry {
+pub opaque type Registry: send {
     items: List[MetricFamily],
     bounds: List[List[f64]],
-    reserved: Map[String, bool]
+    reserved: Map[String, bool],
+    recent: List[Map[List[(String, String)], u64]]
 }
 
 pub fn new() -> Registry {
-    Registry(items: list.new(), bounds: list.new(), reserved: map.new())
+    Registry(items: list.new(), bounds: list.new(), reserved: map.new(), recent: list.new())
 }
 
-pub fn families(r: Registry) -> View[List[MetricFamily]] in r {
+pub fn families(mut r: Registry) -> View[List[MetricFamily]] in r {
+    for i in 0u64 .. list.len(r.items) {
+        settle(mut r, i)
+    }
     view r.items
+}
+
+// Points are sorted by labels except for the last ones, which `recent` indexes, so a new series
+// does not move the ones after it.
+fn settle(mut r: Registry, i: u64) {
+    if map.len(r.recent[i]) == 0 {
+        return
+    }
+    list.sort(
+        mut r.items[i].points,
+        fn(a: Point, b: Point) -> Order {
+            order.compare(a.labels, b.labels)
+        },
+    )
+    r.recent[i] = map.new()
 }
 
 pub fn http_buckets() -> List[f64] {
@@ -196,6 +215,7 @@ fn register(
         ),
     )
     list.insert(mut r.bounds, pos, clone(bounds))
+    list.insert(mut r.recent, pos, map.new())
     Ok(())
 }
 
@@ -274,31 +294,57 @@ fn update(
     if kind == HistogramKind && !float.is_finite(x) {
         return Error(InvalidValue)
     }
+    if validate.canonical(labels, false) {
+        return record(mut r, i, labels, action, x)
+    }
     let sorted = validate.canonical_labels(labels, false) ?=> InvalidLabels
-    if kind == HistogramKind {
-        for pair in sorted {
+    record(mut r, i, sorted, action, x)
+}
+
+fn series(mut r: Registry, i: u64, labels: List[(String, String)]) -> u64 {
+    let n = list.len(r.items[i].points)
+    let settled = n - map.len(r.recent[i])
+    if let Ok(
+        index,
+    ) = list.binary_search_by(
+        list.slice(r.items[i].points, 0, settled),
+        scoped fn(p: Point) -> Order {
+            order.compare(p.labels, labels)
+        },
+    ) {
+        return index
+    }
+    if let Some(index) = map.get(r.recent[i], labels) {
+        return index
+    }
+    let reading = initial(r.items[i].kind, r.bounds[i])
+    list.push(
+        mut r.items[i].points,
+        Point(labels: clone(labels), timestamp: None, reading: take reading),
+    )
+    map.insert(mut r.recent[i], clone(labels), n)
+    if n - settled < settled + 64 {
+        return n
+    }
+    settle(mut r, i)
+    series(mut r, i, labels)
+}
+
+fn record(
+    mut r: Registry,
+    i: u64,
+    labels: List[(String, String)],
+    action: Action,
+    x: f64,
+) -> Result[(), Error] {
+    if r.items[i].kind == HistogramKind {
+        for pair in labels {
             if pair.0 == "le" {
                 return Error(InvalidLabels)
             }
         }
     }
-    let j = match list.binary_search_by(
-        r.items[i].points,
-        scoped fn(p: Point) -> Order {
-            order.compare(p.labels, sorted)
-        },
-    ) {
-        Ok(index) => index,
-        Error(index) => {
-            let reading = initial(kind, r.bounds[i])
-            list.insert(
-                mut r.items[i].points,
-                index,
-                Point(labels: take sorted, timestamp: None, reading: take reading),
-            )
-            index
-        },
-    }
+    let j = series(mut r, i, labels)
     match r.items[i].points[j].reading {
         Total(mut c) => {
             c.value = c.value + x

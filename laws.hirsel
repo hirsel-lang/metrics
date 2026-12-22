@@ -1,9 +1,9 @@
-fn prom(r: registry.Registry) -> String {
-    expfmt.encode_prometheus(registry.families(r))
+fn prom(mut r: registry.Registry) -> String {
+    expfmt.encode_prometheus(registry.families(mut r))
 }
 
-fn om(r: registry.Registry) -> String {
-    expfmt.encode_openmetrics(registry.families(r))
+fn om(mut r: registry.Registry) -> String {
+    expfmt.encode_openmetrics(registry.families(mut r))
 }
 
 fn same(actual: String, expected: String) {
@@ -56,6 +56,11 @@ fn names_and_labels() -> Result[(), ()] {
     Ok(())
 }
 
+// A task can own a registry that others update through messages only while it is `send`.
+fn owned[T: send](take x: T) -> T {
+    take x
+}
+
 @test
 fn registered_families_and_series_are_ordered() -> Result[(), ()] {
     let mut r = registry.new()
@@ -68,15 +73,31 @@ fn registered_families_and_series_are_ordered() -> Result[(), ()] {
     result.unwrap(registry.inc(mut r, "calls", [("a", "x"), ("z", "2")], 2.0))
     result.unwrap(registry.inc(mut r, "calls", [("a", "y"), ("z", "2")], 3.0))
     same(
-        prom(r),
+        prom(mut r),
         "# HELP calls_total calls\n# TYPE calls_total counter\ncalls_total{a=\"x\",z=\"2\"} 2\ncalls_total{a=\"y\",z=\"2\"} 4\n# HELP queue in flight\n# TYPE queue gauge\nqueue -2.5\n",
     )
     same(
-        om(r),
+        om(mut r),
         "# HELP calls calls\n# TYPE calls counter\ncalls_total{a=\"x\",z=\"2\"} 2.0\ncalls_total{a=\"y\",z=\"2\"} 4.0\n# HELP queue in flight\n# TYPE queue gauge\nqueue -2.5\n# EOF\n",
     )
-    roundtrip(prom(r), false)
-    roundtrip(om(r), true)
+    roundtrip(prom(mut r), false)
+    roundtrip(om(mut r), true)
+    let mut many = owned(registry.new())
+    result.unwrap(registry.register_counter(mut many, "hits", "", None))
+    for pass in 0u64 .. 3 {
+        for i in 0u64 .. 500 {
+            let id = 1000 + i * 7 % 500
+            result.unwrap(registry.inc(mut many, "hits", [("id", "\(id)")], 1.0))
+            if pass == 0 && i == 90 {
+                assert(list.len(registry.families(mut many)[0].points) == 91)
+            }
+        }
+    }
+    let mut expected = "# HELP hits_total \n# TYPE hits_total counter\n"
+    for id in 1000u64 .. 1500 {
+        string.push(mut expected, "hits_total{id=\"\(id)\"} 3\n")
+    }
+    same(prom(mut many), expected)
     Ok(())
 }
 
@@ -86,7 +107,7 @@ fn rejected_updates_are_atomic() -> Result[(), ()] {
     result.unwrap(registry.register_counter(mut r, "calls", "", None))
     result.unwrap(registry.register_histogram(mut r, "size", "", None, [1.0]))
     result.unwrap(registry.inc(mut r, "calls", [], 2.0))
-    let before = om(r)
+    let before = om(mut r)
     assert(registry.register_counter(mut r, "calls_total", "", None) == Error(DuplicateFamily))
     assert(registry.register_gauge(mut r, "calls", "", None) == Error(TypeMismatch))
     assert(registry.register_gauge(mut r, "calls_total", "", None) == Error(DuplicateFamily))
@@ -105,7 +126,7 @@ fn rejected_updates_are_atomic() -> Result[(), ()] {
     assert(registry.observe(mut r, "size", [("le", "x")], 1.0) == Error(InvalidLabels))
     assert(registry.inc(mut r, "calls", [("__name__", "x")], 1.0) == Error(InvalidLabels))
     assert(registry.inc(mut r, "calls", [("a", "x"), ("a", "y")], 1.0) == Error(InvalidLabels))
-    same(om(r), before)
+    same(om(mut r), before)
     Ok(())
 }
 
@@ -124,15 +145,15 @@ fn cumulative_buckets_and_unit() -> Result[(), ()] {
         result.unwrap(registry.observe(mut r, "delay_seconds", [("z", "x")], x))
     }
     same(
-        om(r),
+        om(mut r),
         "# HELP delay_seconds delay\n# TYPE delay_seconds histogram\n# UNIT delay_seconds seconds\ndelay_seconds_bucket{le=\"0.5\",z=\"x\"} 2\ndelay_seconds_bucket{le=\"1.0\",z=\"x\"} 3\ndelay_seconds_bucket{le=\"+Inf\",z=\"x\"} 4\ndelay_seconds_sum{z=\"x\"} 3.75\ndelay_seconds_count{z=\"x\"} 4\n# EOF\n",
     )
     same(
-        prom(r),
+        prom(mut r),
         "# HELP delay_seconds delay\n# TYPE delay_seconds histogram\ndelay_seconds_bucket{le=\"0.5\",z=\"x\"} 2\ndelay_seconds_bucket{le=\"1\",z=\"x\"} 3\ndelay_seconds_bucket{le=\"+Inf\",z=\"x\"} 4\ndelay_seconds_sum{z=\"x\"} 3.75\ndelay_seconds_count{z=\"x\"} 4\n",
     )
-    roundtrip(prom(r), false)
-    roundtrip(om(r), true)
+    roundtrip(prom(mut r), false)
+    roundtrip(om(mut r), true)
     Ok(())
 }
 
@@ -162,10 +183,10 @@ fn boundaries_are_finite_strict_and_distinct() -> Result[(), ()] {
     assert(registry.observe(mut r, "h", [], nan) == Error(InvalidValue))
     result.unwrap(registry.observe(mut r, "h", [], -1.0))
     same(
-        om(r),
+        om(mut r),
         "# HELP h h\n# TYPE h histogram\nh_bucket{le=\"-1.0\"} 1\nh_bucket{le=\"1.0\"} 1\nh_bucket{le=\"+Inf\"} 1\n# EOF\n",
     )
-    roundtrip(om(r), true)
+    roundtrip(om(mut r), true)
     Ok(())
 }
 
@@ -230,11 +251,11 @@ fn gauge_escaped_help_and_labels_special_values() -> Result[(), ()] {
     ))
     result.unwrap(registry.set(mut r, "gauge_name", [], float.from_bits64(0x7ff8000000000000)))
     same(
-        om(r),
+        om(mut r),
         "# HELP gauge_name gauge\\ndoc\\nstr\\\"ing\n# TYPE gauge_name gauge\ngauge_name NaN\ngauge_name{name_1=\"val with\\nnew line\",name_2=\"val with \\\\backslash and \\\"quotes\\\"\"} +Inf\ngauge_name{name_1=\"Ω\"} -Inf\n# EOF\n",
     )
-    roundtrip(om(r), true)
-    roundtrip(prom(r), false)
+    roundtrip(om(mut r), true)
+    roundtrip(prom(mut r), false)
     let f = result
         .unwrap(expfmt.parse_text(
         "  #    TYPE    name2 gauge\nname2{labelname=\"val2\"\t,basename   =   \"basevalue2\"\t\t} +Inf 54321\nname2{ labelname = \"val1\" , }-Inf\n",

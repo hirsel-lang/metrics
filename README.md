@@ -15,7 +15,7 @@ fn requests() -> Result[(), ()] {
     let mut r = metrics.registry.new()
     result.unwrap(metrics.registry.register_counter(mut r, "requests", "Requests", None))
     result.unwrap(metrics.registry.inc(mut r, "requests", [("method", "GET")], 1.0))
-    let text = metrics.expfmt.encode_openmetrics(metrics.registry.families(r))
+    let text = metrics.expfmt.encode_openmetrics(metrics.registry.families(mut r))
     let parsed = result.unwrap(metrics.expfmt.parse_text(text))
     assert(metrics.expfmt.encode_openmetrics(parsed) == text)
     Ok(())
@@ -41,13 +41,17 @@ requests_total{method="GET"} 1.0
   Counters accept nonnegative increments. Gauges support all three scalar
   operations, including setting IEEE special values. Histograms accept
   finite observations. A failed operation leaves the registry unchanged.
+  A registry is `send`: for concurrent updates let one task own it and send
+  it messages.
+  Every distinct label set is kept for the life of the registry, so do not
+  use unbounded values such as user or request identifiers as labels.
 * The final argument to `register_histogram` is a strictly increasing list
   of finite inclusive upper bounds. The registry adds the cumulative
   `+Inf` bucket. Use `linear_buckets(start, width, count)`,
   `exponential_buckets(start, factor, count)` or `http_buckets()` for the
   standard HTTP latency bounds in seconds (5 ms through 10 s).
-* `families` borrows the registry in lexicographic family and label-set
-  order. Each `MetricFamily` has metadata and a list of points. Match a
+* `families` takes the registry as `mut`, puts new series in place and
+  borrows it in lexicographic family and label-set order. Each `MetricFamily` has metadata and a list of points. Match a
   point's reading on `Total(Counter)`, `Level(Gauge)`,
   `Distribution(Histogram)` or `Untyped(f64)`. Each histogram has
   cumulative buckets, an exact unsigned count and an optional sum.
@@ -72,8 +76,8 @@ or a negative sum, OpenMetrics omits the sum and count as a pair. The
 
 `expfmt.parse_text` detects OpenMetrics by the final `# EOF` line.
 `parse_openmetrics` requires that marker. Other lines must end in LF.
-Both accept comments, blank lines, escaped UTF-8 labels and optional
-timestamps. Prometheus timestamps are signed 64-bit milliseconds.
+Both accept escaped UTF-8 labels and optional timestamps. Prometheus input
+may also hold comments and blank lines, which OpenMetrics does not allow. Prometheus timestamps are signed 64-bit milliseconds.
 OpenMetrics seconds retain fractional precision and must also fit in
 signed milliseconds, truncating toward zero for Prometheus. Scalar values
 use binary64. Histogram counts use unsigned 64-bit integers.
@@ -81,7 +85,8 @@ use binary64. Histogram counts use unsigned 64-bit integers.
 The parser accepts a single snapshot with one point per label set.
 Histogram components must agree on timestamp and include a cumulative
 `+Inf` bucket. Additional metric types, exemplars, creation-time samples
-and quoted metric names are outside this subset. The parser rejects
-unknown escapes and reports a `ParseError` with a one-based `line` and a
+and quoted metric names are outside this subset. An unknown
+escape is an error in Prometheus text and is kept as written in
+OpenMetrics. The parser reports a `ParseError` with a one-based `line` and a
 `problem`. Limits are 1 MiB per input, 16,384 lines, 16 KiB per line,
 2,048 families and 128 labels per sample including `le`.
