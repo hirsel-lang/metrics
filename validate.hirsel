@@ -57,6 +57,9 @@ pub fn canonical_labels(
 
 pkg fn push_escaped(mut out: String, s: String, quotes: bool) {
     let b = string.as_bytes(s)
+    if list.len(b) >= 16 && list.find_byte3(b, 0, list.len(b), b'\\', b'\n', b'"') == None {
+        return string.push(mut out, s)
+    }
     let mut start = 0u64
     for i in 0u64 .. list.len(b) {
         if b[i] == b'\\' || b[i] == b'\n' || (quotes && b[i] == b'"') {

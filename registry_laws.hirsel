@@ -1,0 +1,29 @@
+@test
+fn overflow_preserves_pending_and_cumulative_counts() {
+    let max = 18446744073709551615u64
+    for read_first in [false, true] {
+        let mut r = new()
+        result.unwrap(register_histogram(mut r, "h", "", None, [0.0, 1.0, 2.0]))
+        result.unwrap(observe(mut r, "h", [], 0.0))
+        if let Distribution(mut h) = r.items[0].points[0].reading {
+            h.count = max - 1
+            for k in 0u64 .. list.len(h.buckets) {
+                h.buckets[k].cumulative = max - 1
+            }
+        }
+        result.unwrap(observe(mut r, "h", [], 1.0))
+        if read_first {
+            let _ = families(mut r)
+        }
+        assert(observe(mut r, "h", [], -1.0) == Error(CountOverflow))
+        let family = families(mut r)
+        let Distribution(h) = family[0].points[0].reading else {
+            fail("expected histogram")
+        }
+        assert(h.count == max && float.eq(option.unwrap(h.sum), 1.0))
+        assert(h.buckets[0].cumulative == max - 1)
+        for k in 1u64 .. list.len(h.buckets) {
+            assert(h.buckets[k].cumulative == max)
+        }
+    }
+}

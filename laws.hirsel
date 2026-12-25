@@ -158,6 +158,115 @@ fn cumulative_buckets_and_unit() -> Result[(), ()] {
 }
 
 @test
+fn interleaved_histogram_scrapes_match_inclusive_counts() {
+    let inf = float.from_bits64(0x7ff0000000000000)
+    let nan = float.from_bits64(0x7ff8000000000001)
+    let cases: List[
+        List[f64],
+    ] = [
+        [],
+        [-0.0],
+        [-1.0, 0.0],
+        registry.http_buckets(),
+        result.unwrap(registry.linear_buckets(0.0, 0.5, 257)),
+    ]
+    for bounds in cases {
+        let mut r = registry.new()
+        result.unwrap(registry.register_histogram(mut r, "h", "test", None, bounds))
+        let n = if list.len(bounds) == 11 {
+            71u64
+        } else {
+            3u64
+        }
+        let mut history: List[List[f64]] = list.new()
+        for _ in 0u64 .. n {
+            list.push(mut history, [])
+        }
+        let values: List[f64] = [-1.0, -0.0, 0.0, 0.005, 0.5, 1.0, 2.5, 10.0, 99.5, 128.0, 129.0]
+        for pass in 0u64 .. 5 {
+            let writes = if pass == 1 {
+                1u64
+            } else {
+                n * (pass + 1)
+            }
+            for k in 0u64 .. writes {
+                let id = (k * 17 + pass + 1) % n
+                let x = values[(k + pass * 3) % list.len(values)]
+                let labels: List[(String, String)] = if k % 2 == 0 {
+                    [("z", "α\"\\\n"), ("a", "\(100 + id)")]
+                } else {
+                    [("a", "\(100 + id)"), ("z", "α\"\\\n")]
+                }
+                result.unwrap(registry.observe(mut r, "h", labels, x))
+                list.push(mut history[id], x)
+            }
+            for invalid in [inf, -inf, nan] {
+                assert(registry.observe(mut r, "h", [], invalid) == Error(InvalidValue))
+            }
+            let expected = reference_histogram(bounds, history, false)
+            same(prom(mut r), expected)
+            same(om(mut r), reference_histogram(bounds, history, true))
+            same(prom(mut r), expected)
+        }
+    }
+}
+
+fn reference_histogram(bounds: List[f64], history: List[List[f64]], open: bool) -> String {
+    let mut out = "# HELP h test\n# TYPE h histogram\n"
+    for id in 0u64 .. list.len(history) {
+        let a = "a=\"\(100 + id)\""
+        let z = "z=\"α\\\"\\\\\\n\""
+        let mut sum = 0.0f64
+        for x in history[id] {
+            sum = sum + x
+        }
+        for upper in bounds {
+            let mut count = 0u64
+            for x in history[id] {
+                if float.le(x, upper) {
+                    count += 1
+                }
+            }
+            string.push(mut out, "h_bucket{\(a),le=\"")
+            if open {
+                float.push_json_f64(mut out, upper)
+            } else {
+                float.push_f64(mut out, upper)
+            }
+            string.push(mut out, "\",\(z)} \(count)\n")
+        }
+        let total = list.len(history[id])
+        string.push(mut out, "h_bucket{\(a),le=\"+Inf\",\(z)} \(total)\n")
+        if open && (float.lt(sum, 0.0) || (list.len(bounds) > 0 && float.lt(bounds[0], 0.0))) {
+            continue
+        }
+        string.push(mut out, "h_sum{\(a),\(z)} ")
+        if open {
+            float.push_json_f64(mut out, sum)
+        } else {
+            float.push_f64(mut out, sum)
+        }
+        string.push(mut out, "\nh_count{\(a),\(z)} \(total)\n")
+    }
+    if open {
+        string.push(mut out, "# EOF\n")
+    }
+    take out
+}
+
+@test
+fn histogram_points_can_have_different_thresholds() {
+    let text =
+        "# TYPE h histogram\nh_bucket{a=\"x\",le=\"-0\"} 0 42\nh_bucket{a=\"x\",le=\"+Inf\"} 1 42\nh_count{a=\"x\"} 1 42\nh_bucket{le=\"0\",z=\"y\"} 1\nh_bucket{le=\"2\",z=\"y\"} 2\nh_bucket{le=\"+Inf\",z=\"y\"} 3\nh_count{z=\"y\"} 3\n"
+    let families = result.unwrap(expfmt.parse_text(text))
+    same(expfmt.encode_prometheus(families), text)
+    same(
+        expfmt.encode_openmetrics(families),
+        "# TYPE h histogram\nh_bucket{a=\"x\",le=\"-0.0\"} 0 0.042\nh_bucket{a=\"x\",le=\"+Inf\"} 1 0.042\nh_bucket{le=\"0.0\",z=\"y\"} 1\nh_bucket{le=\"2.0\",z=\"y\"} 2\nh_bucket{le=\"+Inf\",z=\"y\"} 3\n# EOF\n",
+    )
+}
+
+@test
 fn boundaries_are_finite_strict_and_distinct() -> Result[(), ()] {
     let mut r = registry.new()
     let inf = float.from_bits64(0x7ff0000000000000)
@@ -229,6 +338,51 @@ fn prometheus_counter_escapes_whitespace_and_timestamp() -> Result[(), ()] {
         "# HELP name_total two-line\\n doc  str\\\\ing\n# TYPE name_total counter\nname_total{basename=\"base\\\"v\\\\al\\nue\",labelname=\"val2\"} 0.23 1234567890\nname_total{basename=\"basevalue\",labelname=\"val1\"} NaN\n",
     )
     Ok(())
+}
+
+@test
+fn decimal_samples_match_standard_rendering() {
+    let mut r = registry.new()
+    result.unwrap(registry.register_gauge(mut r, "g", "", None))
+    let values: List[
+        f64,
+    ] = [
+        0.0,
+        0.0001,
+        0.9999999999999999,
+        1.0,
+        1.0000000000000002,
+        10.0,
+        99.0,
+        100.0,
+        1000.0,
+        10000.0,
+        100000.0,
+        999999.0,
+        999999.9999999999,
+    ]
+    for x in values {
+        for value in [x, -x] {
+            result.unwrap(registry.set(mut r, "g", [], value))
+            let mut plain = "# HELP g \n# TYPE g gauge\ng "
+            let mut open = clone(plain)
+            float.push_f64(mut plain, value)
+            float.push_json_f64(mut open, value)
+            same(prom(mut r), "\(plain)\n")
+            same(om(mut r), "\(open)\n# EOF\n")
+        }
+    }
+}
+
+@test
+fn label_escapes_across_byte_boundaries() {
+    let mut head = ""
+    for _ in 0u64 .. 65 {
+        let value = "\(head)β"
+        same(validate.escape_label(value), value)
+        same(validate.escape_label("\(value)\"\\\nπ"), "\(value)\\\"\\\\\\nπ")
+        string.push(mut head, "x")
+    }
 }
 
 @test
