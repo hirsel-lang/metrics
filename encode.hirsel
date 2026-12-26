@@ -62,6 +62,25 @@ fn number(mut out: String, x: f64, open: bool) {
     }
 }
 
+fn push_labels(mut out: String, labels: List[(String, String)]) {
+    let n = list.len(labels)
+    if n == 0 {
+        string.push(mut out, " ")
+        return
+    }
+    string.push(mut out, "{")
+    for i in 0u64 .. n {
+        if i > 0 {
+            string.push(mut out, "\",")
+        }
+        let pair = labels[i]
+        string.push(mut out, pair.0)
+        string.push(mut out, "=\"")
+        validate.push_escaped(mut out, pair.1, true)
+    }
+    string.push(mut out, "\"} ")
+}
+
 fn sample_labels(mut out: String, labels: List[(String, String)]) -> u64 {
     let mut split = 0u64
     if list.len(labels) > 0 {
@@ -89,13 +108,23 @@ fn sample_labels(mut out: String, labels: List[(String, String)]) -> u64 {
     split
 }
 
+fn push_i64(mut out: String, x: i64) {
+    let mag: u64 = if x < 0 {
+        string.push(mut out, "-")
+        int.narrow(-(x + 1)) + 1
+    } else {
+        int.narrow(x)
+    }
+    string.push_uint(mut out, mag, 10, 0, '0')
+}
+
 fn end_sample(mut out: String, point: registry.Point, open: bool) {
     if let Some(t) = point.timestamp {
         string.push(mut out, " ")
         if open {
             string.push(mut out, t.seconds)
         } else {
-            string.push(mut out, "\(t.millis)")
+            push_i64(mut out, t.millis)
         }
     }
     string.push(mut out, "\n")
@@ -117,58 +146,125 @@ fn thresholds(f: registry.MetricFamily, open: bool) -> List[(u64, String)] {
     take result
 }
 
+fn estimate_capacity(families: List[registry.MetricFamily], open: bool) -> u64 {
+    let mut total = if open {
+        6u64
+    } else {
+        0u64
+    }
+    for f in families {
+        let name_len = string.byte_len(f.name)
+            + if f.kind == CounterKind {
+                6u64
+            } else {
+                0u64
+            }
+        if let Some(help) = f.help {
+            total += 9 + name_len + string.byte_len(help)
+        }
+        total += 18 + name_len
+        if open {
+            if let Some(unit) = f.unit {
+                total += 9 + name_len + string.byte_len(unit)
+            }
+        }
+        let n = list.len(f.points)
+        if n > 0 {
+            let p0 = f.points[0]
+            let mut labels_len = 1u64
+            if !list.is_empty(p0.labels) {
+                labels_len = 3
+                for pair in p0.labels {
+                    labels_len += string.byte_len(pair.0) + string.byte_len(pair.1) + 4
+                }
+            }
+            let ts_len = if option.is_some(p0.timestamp) {
+                16u64
+            } else {
+                0u64
+            }
+            let per_point = match p0.reading {
+                Distribution(
+                    h,
+                ) => (list.len(h.buckets) + 2) * (name_len + labels_len + ts_len + 26),
+                _ => name_len + labels_len + ts_len + 16,
+            }
+            total += n * per_point
+        }
+    }
+    total
+}
+
 fn histogram(
     mut out: String,
+    mut labels: String,
+    mut head: String,
+    mut tail: String,
     name: String,
+    total_suffix: bool,
     p: registry.Point,
     h: registry.Histogram,
     bounds: List[(u64, String)],
     open: bool,
 ) {
-    let mut labels = ""
+    string.clear(mut labels)
     // Insert le before the next comma or closing brace. Offset 1 is just
     // inside the opening brace, and 0 means the sample has no labels.
     let split = sample_labels(mut labels, p.labels)
     let mut negative = false
-    for i in 0u64 .. list.len(h.buckets) {
-        let b = h.buckets[i]
-        if float.lt(b.upper, 0.0) {
-            negative = true
+    let bucket_count = list.len(h.buckets)
+    if bucket_count > 0 {
+        string.clear(mut head)
+        string.push(mut head, name)
+        if total_suffix {
+            string.push(mut head, "_total")
         }
-        string.push(mut out, name)
         if split <= 1 {
-            string.push(mut out, "_bucket{le=\"")
+            string.push(mut head, "_bucket{le=\"")
         } else {
-            string.push(mut out, "_bucket")
-            string.push(mut out, string.slice(labels, 0, split))
-            string.push(mut out, ",le=\"")
+            string.push(mut head, "_bucket")
+            string.push(mut head, string.slice(labels, 0, split))
+            string.push(mut head, ",le=\"")
         }
-        if i < list.len(bounds) && bounds[i].0 == float.to_bits64(b.upper) {
-            string.push(mut out, bounds[i].1)
-        } else {
-            number(mut out, b.upper, open)
-        }
+        string.clear(mut tail)
         if split == 0 {
-            string.push(mut out, "\"} ")
+            string.push(mut tail, "\"} ")
         } else {
             string.push(
-                mut out,
+                mut tail,
                 if split == 1 {
                     "\","
                 } else {
                     "\""
                 },
             )
-            string.push(mut out, string.slice(labels, split, string.byte_len(labels)))
+            string.push(mut tail, string.slice(labels, split, string.byte_len(labels)))
         }
-        string.push_uint(mut out, b.cumulative, 10, 0, '0')
-        end_sample(mut out, p, open)
+        let bounds_len = list.len(bounds)
+        for i in 0u64 .. bucket_count {
+            let b = h.buckets[i]
+            if float.lt(b.upper, 0.0) {
+                negative = true
+            }
+            string.push(mut out, head)
+            if i < bounds_len && bounds[i].0 == float.to_bits64(b.upper) {
+                string.push(mut out, bounds[i].1)
+            } else {
+                number(mut out, b.upper, open)
+            }
+            string.push(mut out, tail)
+            string.push_uint(mut out, b.cumulative, 10, 0, '0')
+            end_sample(mut out, p, open)
+        }
     }
     if let Some(sum) = h.sum {
         if open && (negative || !float.ge(sum, 0.0)) {
             return
         }
         string.push(mut out, name)
+        if total_suffix {
+            string.push(mut out, "_total")
+        }
         string.push(mut out, "_sum")
         string.push(mut out, labels)
         number(mut out, sum, open)
@@ -177,6 +273,9 @@ fn histogram(
         return
     }
     string.push(mut out, name)
+    if total_suffix {
+        string.push(mut out, "_total")
+    }
     string.push(mut out, "_count")
     string.push(mut out, labels)
     string.push_uint(mut out, h.count, 10, 0, '0')
@@ -184,34 +283,55 @@ fn histogram(
 }
 
 fn encode(families: List[registry.MetricFamily], open: bool) -> String {
-    let mut out = ""
-    for f in families {
-        let name = if !open && f.kind == CounterKind {
-            "\(f.name)_total"
+    if list.is_empty(families) {
+        return if open {
+            string.from("# EOF\n")
         } else {
-            clone(f.name)
+            ""
         }
+    }
+    let mut out = string.with_capacity(estimate_capacity(families, open))
+    let mut labels = ""
+    let mut head = ""
+    let mut tail = ""
+    for f in families {
+        let prom_counter = !open && f.kind == CounterKind
         if let Some(help) = f.help {
-            string.push(mut out, "# HELP \(name) ")
+            string.push(mut out, "# HELP ")
+            string.push(mut out, f.name)
+            if prom_counter {
+                string.push(mut out, "_total")
+            }
+            string.push(mut out, " ")
             validate.push_escaped(mut out, help, open)
             string.push(mut out, "\n")
         }
         let kind = match f.kind {
-            CounterKind => "counter",
-            GaugeKind => "gauge",
-            HistogramKind => "histogram",
+            CounterKind => " counter\n",
+            GaugeKind => " gauge\n",
+            HistogramKind => " histogram\n",
             Unknown => if open {
-                "unknown"
+                " unknown\n"
             } else {
-                "untyped"
+                " untyped\n"
             },
         }
-        string.push(mut out, "# TYPE \(name) \(kind)\n")
+        string.push(mut out, "# TYPE ")
+        string.push(mut out, f.name)
+        if prom_counter {
+            string.push(mut out, "_total")
+        }
+        string.push(mut out, kind)
         if open {
             if let Some(unit) = f.unit {
-                string.push(mut out, "# UNIT \(name) \(unit)\n")
+                string.push(mut out, "# UNIT ")
+                string.push(mut out, f.name)
+                string.push(mut out, " ")
+                string.push(mut out, unit)
+                string.push(mut out, "\n")
             }
         }
+        let is_counter = f.kind == CounterKind
         let bounds = thresholds(f, open)
         for p in f.points {
             let x = match p.reading {
@@ -219,15 +339,26 @@ fn encode(families: List[registry.MetricFamily], open: bool) -> String {
                 Level(g) => g.value,
                 Untyped(v) => v,
                 Distribution(h) => {
-                    histogram(mut out, name, p, h, bounds, open)
+                    histogram(
+                        mut out,
+                        mut labels,
+                        mut head,
+                        mut tail,
+                        f.name,
+                        prom_counter,
+                        p,
+                        h,
+                        bounds,
+                        open,
+                    )
                     continue
                 },
             }
-            string.push(mut out, name)
-            if open && f.kind == CounterKind {
+            string.push(mut out, f.name)
+            if is_counter {
                 string.push(mut out, "_total")
             }
-            let _ = sample_labels(mut out, p.labels)
+            push_labels(mut out, p.labels)
             number(mut out, x, open)
             end_sample(mut out, p, open)
         }
