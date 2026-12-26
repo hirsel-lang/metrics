@@ -27,3 +27,44 @@ fn overflow_preserves_pending_and_cumulative_counts() {
         }
     }
 }
+
+@test
+fn histogram_scrapes_merge_new_series_with_updated_points() {
+    let mut r = new()
+    result.unwrap(register_histogram(mut r, "h", "", None, [0.0, 1.0]))
+    let mut counts: List[u64] = list.new()
+    list.fill(mut counts, 211, 0)
+    let mut inserted = 0u64
+    for batch in [72u64, 1u64, 2u64, 11u64, 90u64, 4u64, 0u64] {
+        for k in inserted .. inserted + batch {
+            let id = (k * 73) % 211
+            let labels: List[(String, String)] = [("id", "\(1000 + id)")]
+            result.unwrap(observe(mut r, "h", labels, 0.0))
+            result.unwrap(observe(mut r, "h", labels, 2.0))
+            counts[id] = 2
+        }
+        inserted += batch
+        for k in [0u64, inserted / 2, inserted - 1] {
+            let id = (k * 73) % 211
+            result.unwrap(observe(mut r, "h", [("id", "\(1000 + id)")], 1.0))
+            counts[id] += 1
+        }
+        let points = families(mut r)[0].points
+        assert(list.len(points) == inserted)
+        let mut j = 0u64
+        for id in 0u64 .. list.len(counts) {
+            if counts[id] == 0 {
+                continue
+            }
+            assert(points[j].labels == [("id", "\(1000 + id)")])
+            let Distribution(h) = points[j].reading else {
+                fail("expected histogram")
+            }
+            assert(h.count == counts[id])
+            assert(h.buckets[0].cumulative == 1)
+            assert(h.buckets[1].cumulative == counts[id] - 1)
+            assert(h.buckets[2].cumulative == counts[id])
+            j += 1
+        }
+    }
+}

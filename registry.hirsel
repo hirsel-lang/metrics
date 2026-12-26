@@ -58,39 +58,43 @@ pub type MetricFamily: shareable + send {
 type SeriesIndex: send {
     bounds: List[f64],
     recent: Map[List[(String, String)], u64],
-    changed: bool
+    dirty: List[u64]
 }
 
 pub opaque type Registry: send {
     items: List[MetricFamily],
     indices: List[SeriesIndex],
-    reserved: Map[String, bool]
+    reserved: Map[String, bool],
+    changed: bool
 }
 
 pub fn new() -> Registry {
-    Registry(items: list.new(), indices: list.new(), reserved: map.new())
+    Registry(items: list.new(), indices: list.new(), reserved: map.new(), changed: false)
 }
 
 pub fn families(mut r: Registry) -> View[List[MetricFamily]] in r {
+    if !r.changed {
+        return view r.items
+    }
     for i in 0u64 .. list.len(r.items) {
-        if !r.indices[i].changed {
-            continue
-        }
-        settle(mut r, i)
-        if list.len(r.indices[i].bounds) > 1 {
-            for j in 0u64 .. list.len(r.items[i].points) {
+        if !list.is_empty(r.indices[i].dirty) {
+            for j in r.indices[i].dirty {
                 if let Distribution(mut h) = r.items[i].points[j].reading {
                     accumulate(mut h)
                 }
             }
+            list.clear(mut r.indices[i].dirty)
         }
-        r.indices[i].changed = false
+        let recent = map.len(r.indices[i].recent)
+        if recent > 0 {
+            r.indices[i].recent = map.new()
+            settle(mut r.items[i].points, recent)
+        }
     }
+    r.changed = false
     view r.items
 }
 
-// +Inf stores the count at the last read. While it trails count, finite buckets
-// hold disjoint frequencies. Both representations travel with the point on sort.
 fn accumulate(mut h: Histogram) {
     let last = list.len(h.buckets) - 1
     if h.buckets[last].cumulative == h.count {
@@ -104,16 +108,17 @@ fn accumulate(mut h: Histogram) {
     h.buckets[last].cumulative = h.count
 }
 
-fn record_bucket(mut h: Histogram, x: f64) {
+fn record_bucket(mut h: Histogram, x: f64) -> bool {
     let last = list.len(h.buckets) - 1
     if last <= 1 {
         if last == 1 && float.le(x, h.buckets[0].upper) {
             h.buckets[0].cumulative += 1
         }
         h.buckets[last].cumulative += 1
-        return
+        return false
     }
-    if h.count != 0 && h.buckets[last].cumulative == h.count {
+    let first = h.buckets[last].cumulative == h.count
+    if first && h.count != 0 {
         let mut k = last - 1
         while k > 0 {
             h.buckets[k].cumulative -= h.buckets[k - 1].cumulative
@@ -130,21 +135,57 @@ fn record_bucket(mut h: Histogram, x: f64) {
     if k < last {
         h.buckets[k].cumulative += 1
     }
+    first
 }
 
-// Points are sorted by labels except for the last ones, which `recent` indexes, so a new series
-// does not move the ones after it.
-fn settle(mut r: Registry, i: u64) {
-    if map.len(r.indices[i].recent) == 0 {
-        return
-    }
-    list.sort(
-        mut r.items[i].points,
-        fn(a: Point, b: Point) -> Order {
-            order.compare(a.labels, b.labels)
+fn by_labels(a: Point, b: Point) -> Order {
+    order.compare(a.labels, b.labels)
+}
+
+fn find_series(points: List[Point], labels: List[(String, String)]) -> Result[u64, u64] {
+    list.binary_search_by(
+        points,
+        scoped fn(p: Point) -> Order {
+            order.compare(p.labels, labels)
         },
     )
-    r.indices[i].recent = map.new()
+}
+
+fn settle(mut points: List[Point], recent: u64) {
+    let n = list.len(points)
+    let mut left = n - recent
+    if recent <= 2 {
+        for j in left .. n {
+            if let Error(at) = find_series(list.slice(points, 0, j), points[j].labels) {
+                let mut k = j
+                while k > at {
+                    list.swap(mut points, k, k - 1)
+                    k -= 1
+                }
+            }
+        }
+        return
+    }
+    if recent >= left {
+        list.sort(mut points, by_labels)
+        return
+    }
+    let mut tail: List[Point] = list.with_capacity(recent)
+    for j in left .. n {
+        let empty = Point(labels: [], timestamp: None, reading: Untyped(0.0))
+        list.push(mut tail, list.set(mut points, j, take empty))
+    }
+    list.sort(mut tail, by_labels)
+    let mut end = n
+    while let Some(take p) = list.pop(mut tail) {
+        while left > 0 && by_labels(points[left - 1], p) == Greater {
+            end -= 1
+            left -= 1
+            list.swap(mut points, left, end)
+        }
+        end -= 1
+        points[end] = take p
+    }
 }
 
 pub fn http_buckets() -> List[f64] {
@@ -276,7 +317,7 @@ fn register(
     list.insert(
         mut r.indices,
         pos,
-        SeriesIndex(bounds: clone(bounds), recent: map.new(), changed: false),
+        SeriesIndex(bounds: clone(bounds), recent: map.new(), dirty: list.new()),
     )
     Ok(())
 }
@@ -364,22 +405,17 @@ fn update(
         let sorted = validate.canonical_labels(labels, false) ?=> InvalidLabels
         series(mut r, i, sorted)?
     }
-    record(mut r.items[i].points[j].reading, action, x)?
-    r.indices[i].changed = true
+    if record(mut r.items[i].points[j].reading, action, x)? {
+        list.push(mut r.indices[i].dirty, j)
+        r.changed = true
+    }
     Ok(())
 }
 
 fn series(mut r: Registry, i: u64, labels: List[(String, String)]) -> Result[u64, Error] {
     let n = list.len(r.items[i].points)
     let settled = n - map.len(r.indices[i].recent)
-    if let Ok(
-        index,
-    ) = list.binary_search_by(
-        list.slice(r.items[i].points, 0, settled),
-        scoped fn(p: Point) -> Order {
-            order.compare(p.labels, labels)
-        },
-    ) {
+    if let Ok(index) = find_series(list.slice(r.items[i].points, 0, settled), labels) {
         return Ok(index)
     }
     if let Some(index) = map.get(r.indices[i].recent, labels) {
@@ -398,14 +434,11 @@ fn series(mut r: Registry, i: u64, labels: List[(String, String)]) -> Result[u64
         Point(labels: clone(labels), timestamp: None, reading: take reading),
     )
     map.insert(mut r.indices[i].recent, clone(labels), n)
-    if n - settled < settled + 64 {
-        return Ok(n)
-    }
-    settle(mut r, i)
-    series(mut r, i, labels)
+    r.changed = true
+    Ok(n)
 }
 
-fn record(mut reading: Reading, action: Action, x: f64) -> Result[(), Error] {
+fn record(mut reading: Reading, action: Action, x: f64) -> Result[bool, Error] {
     match reading {
         Total(mut c) => {
             c.value = c.value + x
@@ -421,13 +454,14 @@ fn record(mut reading: Reading, action: Action, x: f64) -> Result[(), Error] {
             if h.count == 18446744073709551615 {
                 return Error(CountOverflow)
             }
-            record_bucket(mut h, x)
+            let first = record_bucket(mut h, x)
             h.count += 1
             h.sum = Some(option.unwrap(h.sum) + x)
+            return Ok(first)
         },
         Untyped(_) => return Error(TypeMismatch),
     }
-    Ok(())
+    Ok(false)
 }
 
 pub fn inc(
