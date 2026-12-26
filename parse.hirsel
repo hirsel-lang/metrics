@@ -168,10 +168,10 @@ fn decimal(s: String) -> Result[String, Problem] {
     let b = string.as_bytes(s)
     let n = list.len(b)
     let mut i = 0u64
-    let mut out = ""
+    let mut canonical = true
     if n > 0 && (b[0] == b'+' || b[0] == b'-') {
-        if b[0] == b'-' {
-            string.push(mut out, "-")
+        if b[0] == b'+' {
+            canonical = false
         }
         i += 1
     }
@@ -183,18 +183,19 @@ fn decimal(s: String) -> Result[String, Problem] {
     while i < n && int.is_ascii_digit(b[i]) {
         i += 1
     }
-    if i == first {
-        string.push(mut out, "0")
-    } else {
-        string.push(mut out, string.slice(s, first, i))
+    if i == start || (first > start && (i > first || first - start > 1)) {
+        canonical = false
     }
+    let int_end = i
+    let mut drop_dot = false
     if i < n && b[i] == b'.' {
         if i == start && (i + 1 == n || !int.is_ascii_digit(b[i + 1])) {
             return Error(InvalidNumber)
         }
         i += 1
-        if i < n && int.is_ascii_digit(b[i]) {
-            string.push(mut out, ".")
+        if i == n || !int.is_ascii_digit(b[i]) {
+            drop_dot = true
+            canonical = false
         }
     } else if start == i {
         return Error(InvalidNumber)
@@ -202,16 +203,58 @@ fn decimal(s: String) -> Result[String, Problem] {
     if i < n && !int.is_ascii_digit(b[i]) && b[i] != b'e' && b[i] != b'E' {
         return Error(InvalidNumber)
     }
+    if canonical {
+        return Ok(string.from(s))
+    }
+    let mut out = string.with_capacity(n + 1)
+    if b[0] == b'-' {
+        string.push(mut out, "-")
+    }
+    if int_end == first {
+        string.push(mut out, "0")
+    } else {
+        string.push(mut out, string.slice(s, first, int_end))
+    }
+    if int_end < n && b[int_end] == b'.' && !drop_dot {
+        string.push(mut out, ".")
+    }
     string.push(mut out, string.slice(s, i, n))
     Ok(take out)
 }
 
+fn needs_decimal(b: Bytes, pos: u64) -> bool {
+    let n = list.len(b)
+    if pos < n {
+        if pos == 0 && (b[0] == b'+' || b[0] == b'.') {
+            return true
+        }
+        if pos == 1
+            && ((b[0] == b'-' && b[1] == b'.') || (b[0] == b'0' && int.is_ascii_digit(b[1]))) {
+            return true
+        }
+        if pos == 2 && b[0] == b'-' && b[1] == b'0' && int.is_ascii_digit(b[2]) {
+            return true
+        }
+    }
+    pos > 0 && pos <= n && b[pos - 1] == b'.'
+}
+
 fn numeric(s: String) -> Result[f64, Problem] {
-    match s {
-        "+Inf" | "Inf" => Ok(float.from_bits64(0x7ff0000000000000)),
-        "-Inf" => Ok(float.from_bits64(0xfff0000000000000)),
-        "NaN" => Ok(float.from_bits64(0x7ff8000000000000)),
-        _ => {
+    match float.parse64(s) {
+        Ok(value) => Ok(value),
+        Error(Empty) | Error(OutOfRange) => Error(InvalidNumber),
+        Error(Invalid(pos)) => {
+            if pos <= 1 {
+                match s {
+                    "+Inf" | "Inf" => return Ok(float.from_bits64(0x7ff0000000000000)),
+                    "-Inf" => return Ok(float.from_bits64(0xfff0000000000000)),
+                    "NaN" => return Ok(float.from_bits64(0x7ff8000000000000)),
+                    _ => (),
+                }
+            }
+            if !needs_decimal(string.as_bytes(s), pos) {
+                return Error(InvalidNumber)
+            }
             let value = float.parse64(decimal(s)?) ?=> InvalidNumber
             Ok(value)
         },
@@ -237,47 +280,105 @@ fn timestamp(s: String, open: bool) -> Result[registry.Timestamp, Problem] {
         }
         return Ok(registry.Timestamp(millis, seconds: take seconds))
     }
+    let (negative, magnitude) = scaled_magnitude(s, 3, false, true) ?=> InvalidTimestamp
+    let millis: i64 = if negative {
+        int.truncate(int.wrapping_neg(magnitude))
+    } else {
+        int.truncate(magnitude)
+    }
     let seconds = decimal(s) ?=> InvalidTimestamp
-    let text = scaled_integer(seconds, 3, false) ?=> InvalidTimestamp
-    let millis = int.parse_int(text, 10) ?=> InvalidTimestamp
     Ok(registry.Timestamp(millis, seconds: take seconds))
 }
 
 // A binary64 round trip can change a millisecond or erase a fractional count.
-fn scaled_integer(value: String, scale: i64, exact: bool) -> Result[String, Problem] {
-    let _ = float.parse64(value) ?=> InvalidNumber
+fn scaled_magnitude(
+    value: String,
+    scale: i64,
+    exact: bool,
+    allow_negative: bool,
+) -> Result[(bool, u64), Problem] {
     let b = string.as_bytes(value)
-    let mut digits = ""
-    let mut places = scale
-    let mut fraction = false
-    for i in 0u64 .. list.len(b) {
-        if b[i] == b'e' || b[i] == b'E' {
-            let start = if b[i + 1] == b'+' {
-                i + 2
-            } else {
-                i + 1
-            }
-            let e = int.parse_int(string.slice(value, start, list.len(b)), 10) ?=> InvalidNumber
-            if e < -16384 || e > 16384 {
+    let len = list.len(b)
+    if len == 0 {
+        return Error(InvalidNumber)
+    }
+    let negative = b[0] == b'-'
+    let mut i: u64 = if negative || b[0] == b'+' {
+        1
+    } else {
+        0
+    }
+    let int_start = i
+    while i < len && int.is_ascii_digit(b[i]) {
+        i += 1
+    }
+    let int_end = i
+    let mut frac_start = i
+    let mut frac_end = i
+    if i < len && b[i] == b'.' {
+        i += 1
+        frac_start = i
+        while i < len && int.is_ascii_digit(b[i]) {
+            i += 1
+        }
+        frac_end = i
+        if int_end == int_start && frac_end == frac_start {
+            return Error(InvalidNumber)
+        }
+    } else if int_end == int_start {
+        return Error(InvalidNumber)
+    }
+    let mut exp: i64 = 0
+    if i < len {
+        if b[i] != b'e' && b[i] != b'E' {
+            return Error(InvalidNumber)
+        }
+        i += 1
+        let exp_neg = i < len && b[i] == b'-'
+        if i < len && (b[i] == b'+' || b[i] == b'-') {
+            i += 1
+        }
+        if i == len || !int.is_ascii_digit(b[i]) {
+            return Error(InvalidNumber)
+        }
+        let mut mag = 0u64
+        while i < len {
+            let d = int.wrapping_sub(b[i], b'0')
+            if d >= 10 {
                 return Error(InvalidNumber)
             }
-            places += e
-            break
-        } else if b[i] == b'.' {
-            fraction = true
-        } else if int.is_ascii_digit(b[i]) {
-            if fraction {
-                places -= 1
+            if mag <= 16384 {
+                mag = mag * 10 + int.widen(d)
             }
-            if b[i] != b'0' || digits != "" {
-                string.push(mut digits, string.slice(value, i, i + 1))
-            }
+            i += 1
+        }
+        if mag > 16384 {
+            return Error(InvalidNumber)
+        }
+        let signed: i64 = int.narrow(mag)
+        exp = if exp_neg {
+            -signed
+        } else {
+            signed
         }
     }
-    let n = (int.narrow(string.byte_len(digits)) : i64) + places
-    if digits == "" {
-        return Ok("0")
+    let mut i0 = int_start
+    while i0 < int_end && b[i0] == b'0' {
+        i0 += 1
     }
+    let mut f0 = frac_start
+    if i0 == int_end {
+        while f0 < frac_end && b[f0] == b'0' {
+            f0 += 1
+        }
+    }
+    if i0 == int_end && f0 == frac_end {
+        return Ok((false, 0))
+    }
+    let sig_int = int_end - i0
+    let sig_frac = frac_end - f0
+    let leading_frac = f0 - frac_start
+    let n = (int.narrow(sig_int) : i64) - (int.narrow(leading_frac) : i64) + scale + exp
     if n > 20 {
         return Error(InvalidNumber)
     }
@@ -285,27 +386,71 @@ fn scaled_integer(value: String, scale: i64, exact: bool) -> Result[String, Prob
         if exact {
             return Error(InvalidNumber)
         }
-        return Ok("0")
+        return Ok((false, 0))
     }
-    let cut = order.min(string.byte_len(digits), int.narrow(n))
+    if negative && !allow_negative {
+        return Error(InvalidNumber)
+    }
+    let want: u64 = int.narrow(n)
+    let take_int = order.min(sig_int, want)
+    let rem = want - take_int
+    let take_frac = order.min(sig_frac, rem)
+    let zeros = rem - take_frac
     if exact {
-        let raw = string.as_bytes(digits)
-        for i in cut .. list.len(raw) {
-            if raw[i] != b'0' {
+        for k in i0 + take_int .. int_end {
+            if b[k] != b'0' {
+                return Error(InvalidNumber)
+            }
+        }
+        for k in f0 + take_frac .. frac_end {
+            if b[k] != b'0' {
                 return Error(InvalidNumber)
             }
         }
     }
-    let mut text = if b[0] == b'-' {
-        "-"
+    let mut acc = 0u64
+    if want <= 18 {
+        for k in i0 .. i0 + take_int {
+            acc = acc * 10 + int.widen(b[k] - b'0')
+        }
+        for k in f0 .. f0 + take_frac {
+            acc = acc * 10 + int.widen(b[k] - b'0')
+        }
+        for _ in 0u64 .. zeros {
+            acc = acc * 10
+        }
+        return Ok((negative, acc))
+    }
+    let limit: u64 = if !allow_negative {
+        18446744073709551615
+    } else if negative {
+        9223372036854775808
     } else {
-        ""
+        9223372036854775807
     }
-    string.push(mut text, string.slice(digits, 0, cut))
-    if places > 0 {
-        string.push_repeat(mut text, "0", int.narrow(places))
+    let max_div = limit / 10
+    let max_mod = limit % 10
+    for k in i0 .. i0 + take_int {
+        let d: u64 = int.widen(b[k] - b'0')
+        if acc > max_div || (acc == max_div && d > max_mod) {
+            return Error(InvalidNumber)
+        }
+        acc = acc * 10 + d
     }
-    Ok(take text)
+    for k in f0 .. f0 + take_frac {
+        let d: u64 = int.widen(b[k] - b'0')
+        if acc > max_div || (acc == max_div && d > max_mod) {
+            return Error(InvalidNumber)
+        }
+        acc = acc * 10 + d
+    }
+    for _ in 0u64 .. zeros {
+        if acc > max_div {
+            return Error(InvalidNumber)
+        }
+        acc = acc * 10
+    }
+    Ok((negative, acc))
 }
 
 type Parts {
@@ -317,7 +462,8 @@ type Builder {
     family: registry.MetricFamily,
     typed: bool,
     line: u64,
-    indices: Map[List[(String, String)], u64],
+    indices: Map[u64, u64],
+    collisions: List[(u64, u64)],
     parts: List[Parts]
 }
 
@@ -329,11 +475,11 @@ type Parser {
 }
 
 fn family(mut parser: Parser, name: String) -> Result[u64, Problem] {
-    if !validate.metric_name(name) {
-        return Error(InvalidName)
-    }
     if let Some(i) = map.get(parser.index, name) {
         return Ok(i)
+    }
+    if !validate.metric_name(name) {
+        return Error(InvalidName)
     }
     let i = list.len(parser.items)
     if i >= 2048 {
@@ -353,6 +499,7 @@ fn family(mut parser: Parser, name: String) -> Result[u64, Problem] {
             typed: false,
             line: parser.line,
             indices: map.new(),
+            collisions: list.new(),
             parts: list.new(),
         ),
     )
@@ -462,20 +609,38 @@ fn apply_metadata(
 type Part: key = Scalar | Bin | Sum | Count
 
 fn target(mut parser: Parser, name: String) -> Result[(u64, Part), Problem] {
-    for suffix in ["_bucket", "_count", "_sum", "_total"] {
-        if let Some(base) = string.strip_suffix(name, suffix) {
-            if let Some(k) = map.get(parser.index, base) {
-                let kind = parser.items[k].family.kind
-                if kind == CounterKind && suffix == "_total" {
-                    return Ok((k, Scalar))
-                }
-                if kind == HistogramKind && suffix != "_total" {
-                    let part: Part = match suffix {
-                        "_bucket" => Bin,
-                        "_count" => Count,
-                        _ => Sum
+    let b = string.as_bytes(name)
+    let n = list.len(b)
+    if n > 4 {
+        let last = b[n - 1]
+        if last == b'l' {
+            if let Some(base) = string.strip_suffix(name, "_total") {
+                if let Some(k) = map.get(parser.index, base) {
+                    if parser.items[k].family.kind == CounterKind {
+                        return Ok((k, Scalar))
                     }
-                    return Ok((k, part))
+                }
+            }
+        } else if last == b't' {
+            if let Some(base) = string.strip_suffix(name, "_bucket") {
+                if let Some(k) = map.get(parser.index, base) {
+                    if parser.items[k].family.kind == HistogramKind {
+                        return Ok((k, Bin))
+                    }
+                }
+            } else if let Some(base) = string.strip_suffix(name, "_count") {
+                if let Some(k) = map.get(parser.index, base) {
+                    if parser.items[k].family.kind == HistogramKind {
+                        return Ok((k, Count))
+                    }
+                }
+            }
+        } else if last == b'm' {
+            if let Some(base) = string.strip_suffix(name, "_sum") {
+                if let Some(k) = map.get(parser.index, base) {
+                    if parser.items[k].family.kind == HistogramKind {
+                        return Ok((k, Sum))
+                    }
                 }
             }
         }
@@ -494,9 +659,7 @@ fn count_value(text: String) -> Result[u64, Problem] {
     if let Ok(v) = int.parse_uint(text, 10) {
         return Ok(v)
     }
-    let value = decimal(text) ?=> InvalidHistogram
-    let integer = scaled_integer(value, 0, true) ?=> InvalidHistogram
-    let n = int.parse_uint(integer, 10) ?=> InvalidHistogram
+    let (_, n) = scaled_magnitude(text, 0, true, false) ?=> InvalidHistogram
     Ok(n)
 }
 
@@ -562,6 +725,89 @@ fn component(
     Ok(())
 }
 
+fn hash_bytes(seed: u64, b: Bytes) -> u64 {
+    let n = list.len(b)
+    let mut h = int.wrapping_mul(seed ^ n, 0x9e3779b97f4a7c15)
+    let mut i = 0u64
+    while i + 8 <= n {
+        let w: u64 = list.word_le(b, i)
+        h = int.wrapping_mul(h ^ w, 0x9e3779b97f4a7c15)
+        h = h ^ (h >> 32)
+        i += 8
+    }
+    while i < n {
+        h = int.wrapping_mul(h ^ int.widen(b[i]), 0x9e3779b97f4a7c15)
+        i += 1
+    }
+    h ^ (h >> 33)
+}
+
+fn hash_labels(labels: List[(String, String)]) -> u64 {
+    let mut h = int.wrapping_mul(list.len(labels) ^ 0x517cc1b727220a95, 0x9e3779b97f4a7c15)
+    for pair in labels {
+        h = hash_bytes(h, string.as_bytes(pair.0))
+        h = hash_bytes(h, string.as_bytes(pair.1))
+    }
+    h
+}
+
+fn find_point(builder: Builder, labels: List[(String, String)], part: Part) -> (Option[u64], u64) {
+    let count = list.len(builder.family.points)
+    if count == 0 {
+        return (None, 0)
+    }
+    if part != Scalar && builder.family.points[count - 1].labels == labels {
+        return (Some(count - 1), 0)
+    }
+    if map.is_empty(builder.indices) {
+        let limit = if part != Scalar {
+            count - 1
+        } else {
+            count
+        }
+        for k in 0u64 .. limit {
+            if builder.family.points[k].labels == labels {
+                return (Some(k), 0)
+            }
+        }
+        return (None, 0)
+    }
+    let h = hash_labels(labels)
+    if let Some(id) = map.get(builder.indices, h) {
+        if builder.family.points[id].labels == labels {
+            return (Some(id), h)
+        }
+        for entry in builder.collisions {
+            if entry.0 == h && builder.family.points[entry.1].labels == labels {
+                return (Some(entry.1), h)
+            }
+        }
+    }
+    (None, h)
+}
+
+fn insert_index(mut builder: Builder, h: u64, id: u64) {
+    if map.get(builder.indices, h) == None {
+        map.insert(mut builder.indices, h, id)
+    } else {
+        list.push(mut builder.collisions, (h, id))
+    }
+}
+
+fn index_point(mut builder: Builder, id: u64, h: u64) {
+    if map.is_empty(builder.indices) {
+        if id < 3 {
+            return
+        }
+        for k in 0u64 .. id + 1 {
+            let hk = hash_labels(builder.family.points[k].labels)
+            insert_index(mut builder, hk, k)
+        }
+        return
+    }
+    insert_index(mut builder, h, id)
+}
+
 fn record(
     mut builder: Builder,
     take labels: List[(String, String)],
@@ -584,7 +830,7 @@ fn record(
             }
         }
     }
-    let index = option.copied(map.get(builder.indices, labels))
+    let (index, hash) = find_point(builder, labels, part)
     let j = match index {
         Some(id) => {
             if part == Scalar {
@@ -616,12 +862,14 @@ fn record(
                 )),
             }
             let id = list.len(builder.family.points)
-            map.insert(mut builder.indices, clone(labels), id)
             list.push(
                 mut builder.family.points,
                 registry.Point(labels: take labels, timestamp: take stamp, reading: take reading),
             )
-            list.push(mut builder.parts, Parts(line, count: None))
+            if builder.family.kind == HistogramKind {
+                list.push(mut builder.parts, Parts(line, count: None))
+            }
+            index_point(mut builder, id, hash)
             id
         },
     }
@@ -711,10 +959,34 @@ fn parse_line(mut parser: Parser, s: String) -> Result[(), Problem] {
     record(mut parser.items[k], take labels, take stamp, part, text, parser.line, parser.open)
 }
 
+fn reserve_owned(mut used: Map[String, bool], take name: String) -> bool {
+    if map.get(used, name) != None {
+        return false
+    }
+    map.insert(mut used, take name, true)
+    true
+}
+
+fn reserve_family_names(mut used: Map[String, bool], name: String, kind: registry.Kind) -> bool {
+    if !reserve_owned(mut used, string.from(name)) {
+        return false
+    }
+    match kind {
+        CounterKind => reserve_owned(mut used, "\(name)_total")
+            && reserve_owned(mut used, "\(name)_created"),
+        HistogramKind => reserve_owned(mut used, "\(name)_bucket")
+            && reserve_owned(mut used, "\(name)_sum")
+            && reserve_owned(mut used, "\(name)_count")
+            && reserve_owned(mut used, "\(name)_created"),
+        _ => true,
+    }
+}
+
 fn finish(mut parser: Parser) -> Result[List[registry.MetricFamily], ParseError] {
-    let mut result: List[registry.MetricFamily] = list.new()
+    let count = list.len(parser.items)
+    let mut result: List[registry.MetricFamily] = list.with_capacity(count)
     let mut used: Map[String, bool] = map.new()
-    for i in 0u64 .. list.len(parser.items) {
+    for i in 0u64 .. count {
         let line = parser.items[i].line
         let mut f = replace(
             mut parser.items[i].family,
@@ -732,51 +1004,59 @@ fn finish(mut parser: Parser) -> Result[List[registry.MetricFamily], ParseError]
         if !validate.metric_name(f.name) {
             return Error(ParseError(line, problem: InvalidName))
         }
-        for name in registry.names(f.name, f.kind) {
-            if map.get(used, name) != None {
-                return Error(ParseError(line, problem: Duplicate))
-            }
-            map.insert(mut used, clone(name), true)
+        if count > 1 && !reserve_family_names(mut used, f.name, f.kind) {
+            return Error(ParseError(line, problem: Duplicate))
         }
-        for j in 0u64 .. list.len(f.points) {
-            if let Distribution(h) = f.points[j].reading {
-                let state = parser.items[i].parts[j]
-                let n = list.len(h.buckets)
-                if n == 0
-                    || !float.is_infinite(h.buckets[n - 1].upper)
-                    || (parser.open && option.is_some(h.sum) != option.is_some(state.count)) {
-                    return Error(ParseError(line: state.line, problem: InvalidHistogram))
+        if f.kind == HistogramKind {
+            for j in 0u64 .. list.len(f.points) {
+                if let Distribution(h) = f.points[j].reading {
+                    let state = parser.items[i].parts[j]
+                    let n = list.len(h.buckets)
+                    if n == 0
+                        || !float.is_infinite(h.buckets[n - 1].upper)
+                        || (parser.open && option.is_some(h.sum) != option.is_some(state.count)) {
+                        return Error(ParseError(line: state.line, problem: InvalidHistogram))
+                    }
                 }
             }
         }
-        list.sort(
-            mut f.points,
-            fn(a: registry.Point, b: registry.Point) -> Order {
-                order.compare(a.labels, b.labels)
-            },
-        )
+        if list.len(f.points) > 1 {
+            list.sort(
+                mut f.points,
+                fn(a: registry.Point, b: registry.Point) -> Order {
+                    order.compare(a.labels, b.labels)
+                },
+            )
+        }
         list.push(mut result, take f)
     }
-    list.sort(
-        mut result,
-        fn(a: registry.MetricFamily, b: registry.MetricFamily) -> Order {
-            order.compare(a.name, b.name)
-        },
-    )
+    if count > 1 {
+        list.sort(
+            mut result,
+            fn(a: registry.MetricFamily, b: registry.MetricFamily) -> Order {
+                order.compare(a.name, b.name)
+            },
+        )
+    }
     Ok(take result)
 }
 
 fn parse(s: String, require_eof: bool) -> Result[List[registry.MetricFamily], ParseError] {
     let b = string.as_bytes(s)
     let n = list.len(b)
+    if n == 0 {
+        if require_eof {
+            return Error(ParseError(line: 1, problem: EndMarker))
+        }
+        return Ok(list.new())
+    }
     if n > 1048576 {
         return Error(ParseError(line: 1, problem: Limit))
     }
-    let open = require_eof
-        || s == "# EOF"
-        || s == "# EOF\n"
-        || string.ends_with(s, "\n# EOF\n")
-        || string.ends_with(s, "\n# EOF")
+    if s == "# EOF" || s == "# EOF\n" {
+        return Ok(list.new())
+    }
+    let open = require_eof || string.ends_with(s, "\n# EOF\n") || string.ends_with(s, "\n# EOF")
     let mut parser = Parser(items: list.new(), index: map.new(), open, line: 1)
     let mut start = 0u64
     while start < n {
