@@ -57,6 +57,16 @@ fn separator(b: Bytes, mut i: u64) -> Result[(), Problem] {
 fn decoded(s: String, mut i: u64, quoted: bool, open: bool) -> Result[String, Problem] {
     let b = string.as_bytes(s)
     let mut start = i
+    if quoted {
+        let Some(end) = list.find_byte2(b, i, list.len(b), b'"', b'\\') else {
+            return Error(InvalidLabels)
+        }
+        if b[end] == b'"' {
+            i = end + 1
+            return Ok(string.from(string.slice(s, start, end)))
+        }
+        i = end
+    }
     let mut out = ""
     while i < list.len(b) {
         let c = b[i]
@@ -147,7 +157,10 @@ fn label_set(s: String, mut i: u64, open: bool) -> Result[List[(String, String)]
             return Error(InvalidLabels)
         }
     }
-    let sorted = validate.canonical_labels(labels, false) ?=> InvalidLabels
+    if validate.canonical(labels, false) {
+        return Ok(take labels)
+    }
+    let sorted = validate.sort_labels(take labels, false) ?=> InvalidLabels
     Ok(take sorted)
 }
 

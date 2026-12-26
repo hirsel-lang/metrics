@@ -381,6 +381,13 @@ fn label_escapes_across_byte_boundaries() {
         let value = "\(head)β"
         same(validate.escape_label(value), value)
         same(validate.escape_label("\(value)\"\\\nπ"), "\(value)\\\"\\\\\\nπ")
+        let a = "a=\"\(value)\""
+        let z = "z=\"\(value)\\\"\\\\\\nπ\""
+        let expected: List[(String, String)] = [("a", clone(value)), ("z", "\(value)\"\\\nπ")]
+        for labels in ["\(a),\(z)", "\(z),\(a)"] {
+            let fs = result.unwrap(expfmt.parse_text("m{\(labels)} 1\n"))
+            assert(fs[0].points[0].labels == expected)
+        }
         string.push(mut head, "x")
     }
 }

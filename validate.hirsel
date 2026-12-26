@@ -37,7 +37,13 @@ pub fn canonical_labels(
     labels: List[(String, String)],
     allow_reserved: bool,
 ) -> Result[List[(String, String)], Error] {
-    let mut sorted = clone(labels)
+    sort_labels(clone(labels), allow_reserved)
+}
+
+pkg fn sort_labels(
+    take sorted: List[(String, String)],
+    allow_reserved: bool,
+) -> Result[List[(String, String)], Error] {
     list.sort(
         mut sorted,
         fn(a: (String, String), b: (String, String)) -> Order {
