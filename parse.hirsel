@@ -1286,7 +1286,7 @@ fn reserve_family_names(mut used: Map[String, bool], name: String, kind: registr
             && reserve_owned(mut used, "\(name)_sum")
             && reserve_owned(mut used, "\(name)_count")
             && reserve_owned(mut used, "\(name)_created"),
-        _ => true,
+        registry.GaugeKind | registry.Unknown => true,
     }
 }
 

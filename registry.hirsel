@@ -251,7 +251,7 @@ pkg fn names(name: String, kind: Kind) -> List[String] {
         HistogramKind => [
             clone(name), "\(name)_bucket", "\(name)_sum", "\(name)_count", "\(name)_created",
         ],
-        _ => [clone(name)],
+        GaugeKind | Unknown => [clone(name)],
     }
 }
 
@@ -447,7 +447,7 @@ fn record(mut reading: Reading, action: Action, x: f64) -> Result[bool, Error] {
             g.value = match action {
                 Add => g.value + x,
                 Subtract => g.value - x,
-                _ => x,
+                Assign | Observe => x,
             }
         },
         Distribution(mut h) => {

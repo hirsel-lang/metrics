@@ -187,7 +187,9 @@ fn estimate_capacity(families: List[registry.MetricFamily], open: bool) -> u64 {
                 Distribution(
                     h,
                 ) => (list.len(h.buckets) + 2) * (name_len + labels_len + ts_len + 26),
-                _ => name_len + labels_len + ts_len + 16,
+                registry.Total(..)
+                    | registry.Level(..)
+                    | registry.Untyped(..) => name_len + labels_len + ts_len + 16,
             }
             total += n * per_point
         }
