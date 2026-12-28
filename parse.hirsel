@@ -783,19 +783,7 @@ fn component(
 }
 
 fn hash_bytes(seed: u64, b: Bytes) -> u64 {
-    let n = list.len(b)
-    let mut h = int.wrapping_mul(seed ^ n, 0x9e3779b97f4a7c15)
-    let mut i = 0u64
-    while i + 8 <= n {
-        let w: u64 = list.word_le(b, i)
-        h = int.wrapping_mul(h ^ w, 0x9e3779b97f4a7c15)
-        h = h ^ (h >> 32)
-        i += 8
-    }
-    while i < n {
-        h = int.wrapping_mul(h ^ int.widen(b[i]), 0x9e3779b97f4a7c15)
-        i += 1
-    }
+    let h = int.wrapping_mul(seed ^ std.check.xxh3(b, 0, list.len(b)), 0x9e3779b97f4a7c15)
     h ^ (h >> 33)
 }
 
