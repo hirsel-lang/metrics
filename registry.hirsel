@@ -65,7 +65,7 @@ type SeriesIndex: send {
 pub opaque type Registry: send {
     items: List[MetricFamily],
     indices: List[SeriesIndex],
-    reserved: Map[String, bool],
+    reserved: Map[String, Option[u64]],
     changed: bool
 }
 
@@ -257,7 +257,7 @@ pkg fn names(name: String, kind: Kind) -> List[String] {
     }
 }
 
-fn lookup(r: Registry, name: String) -> Result[u64, u64] {
+fn registration_position(r: Registry, name: String) -> Result[u64, u64] {
     list.binary_search_by(
         r.items,
         scoped fn(f: MetricFamily) -> Order {
@@ -286,7 +286,7 @@ fn register(
     if !valid_bounds(bounds) {
         return Error(InvalidBuckets)
     }
-    let pos = match lookup(r, name) {
+    let pos = match registration_position(r, name) {
         Ok(i) => return Error(
             if r.items[i].kind == kind {
                 DuplicateFamily
@@ -302,8 +302,22 @@ fn register(
             return Error(DuplicateFamily)
         }
     }
-    for alias in reserved {
-        map.insert(mut r.reserved, clone(alias), true)
+    for j in pos .. list.len(r.items) {
+        let _ = map.update(
+            mut r.reserved,
+            r.items[j].name,
+            scoped fn(mut index: Option[u64]) {
+                index = Some(j + 1)
+            },
+        )
+    }
+    for take alias in take reserved {
+        let index = if alias == name {
+            Some(pos)
+        } else {
+            None
+        }
+        map.insert(mut r.reserved, take alias, index)
     }
     list.insert(
         mut r.items,
@@ -381,11 +395,13 @@ fn update(
     action: Action,
     x: f64,
 ) -> Result[(), Error] {
-    let i = match lookup(r, name) {
-        Ok(index) => index,
-        Error(_) => {
-            let base = base_name(name, CounterKind)
-            let Ok(index) = lookup(r, base) else {
+    let i = match map.get(r.reserved, name) {
+        Some(Some(index)) => index,
+        Some(None) => {
+            let Some(base) = string.strip_suffix(name, "_total") else {
+                return Error(UnknownFamily)
+            }
+            let Some(Some(index)) = map.get(r.reserved, base) else {
                 return Error(UnknownFamily)
             }
             if r.items[index].kind != CounterKind {
@@ -393,6 +409,7 @@ fn update(
             }
             index
         },
+        None => return Error(UnknownFamily),
     }
     let kind = r.items[i].kind
     if (kind == HistogramKind) != (action == Observe) || (kind == CounterKind && action != Add) {
@@ -404,13 +421,15 @@ fn update(
     if kind == HistogramKind && !float.is_finite(x) {
         return Error(InvalidValue)
     }
-    let j = if list.len(r.items[i].points) == 1 && r.items[i].points[0].labels == labels {
+    let points = r.items[i].points
+    let n = list.len(points)
+    let settled = n - pending(r.indices[i])
+    let j = if n == 1 && same_labels(points[0].labels, labels) {
         0u64
-    } else if validate.canonical(labels, false) {
-        series(mut r, i, labels)?
+    } else if settled != 0 {
+        search_series(mut r, i, labels, settled)?
     } else {
-        let sorted = validate.canonical_labels(labels, false) ?=> InvalidLabels
-        series(mut r, i, sorted)?
+        recent_series(mut r, i, labels, validate.hash_labels(labels))?
     }
     if record(mut r.items[i].points[j].reading, action, x)? {
         list.push(mut r.indices[i].dirty, j)
@@ -423,13 +442,30 @@ fn pending(index: SeriesIndex) -> u64 {
     map.len(index.recent) + map.len(index.collisions)
 }
 
-fn series(mut r: Registry, i: u64, labels: List[(String, String)]) -> Result[u64, Error] {
-    let n = list.len(r.items[i].points)
-    let settled = n - pending(r.indices[i])
+fn search_series(
+    mut r: Registry,
+    i: u64,
+    labels: List[(String, String)],
+    settled: u64,
+) -> Result[u64, Error] {
     if let Ok(index) = find_series(list.slice(r.items[i].points, 0, settled), labels) {
         return Ok(index)
     }
     recent_series(mut r, i, labels, validate.hash_labels(labels))
+}
+
+fn same_labels(a: List[(String, String)], b: List[(String, String)]) -> bool {
+    if list.len(a) != list.len(b) {
+        return false
+    }
+    for k in 0u64 .. list.len(a) {
+        let x = a[k]
+        let y = b[k]
+        if x != y {
+            return false
+        }
+    }
+    true
 }
 
 fn recent_series(
@@ -440,12 +476,17 @@ fn recent_series(
 ) -> Result[u64, Error] {
     let first = map.get(r.indices[i].recent, hash)
     if let Some(index) = first {
-        if r.items[i].points[index].labels == labels {
+        if same_labels(r.items[i].points[index].labels, labels) {
             return Ok(index)
         }
         if let Some(other) = map.get(r.indices[i].collisions, labels) {
             return Ok(other)
         }
+    }
+    if !validate.canonical(labels, false) {
+        let sorted = validate.canonical_labels(labels, false) ?=> InvalidLabels
+        let settled = list.len(r.items[i].points) - pending(r.indices[i])
+        return search_series(mut r, i, sorted, settled)
     }
     let collision = option.is_some(first)
     let n = list.len(r.items[i].points)

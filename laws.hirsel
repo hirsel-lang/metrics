@@ -652,16 +652,28 @@ fn counts_do_not_round_through_binary64() -> Result[(), ()] {
     Ok(())
 }
 
+@test
+fn exemplars_are_checked_separately_from_sample_data() {
+    let source =
+        "# TYPE r counter\nr_total{id=\"a # b\"} 3 12 # {id=\"b\",trace=\"a\\\"b\"} 1 43.5\n# EOF\n"
+    let families = result.unwrap(expfmt.parse_openmetrics(source))
+    same(
+        expfmt.encode_openmetrics(families),
+        "# TYPE r counter\nr_total{id=\"a # b\"} 3.0 12\n# EOF\n",
+    )
+    for invalid in ["{a=\"1\",a=\"2\"} 1", "{a=\"1\", } 1", "{a=\"b\"} 1 # {} 2", "{} 1 2 3"] {
+        bad("# TYPE r counter\nr_total 1 # \(invalid)\n# EOF\n", 2)
+    }
+    bad("# TYPE h histogram\nh_bucket{le=\"1\"} 2 # {} 1.1\nh_bucket{le=\"+Inf\"} 3\n# EOF\n", 2)
+    bad("# TYPE r_total counter\nr_total 1 # {} 1\n", 2)
+}
+
 // Valid upstream cases that need families or sample forms the registry model does not carry.
 fn openmetrics_unsupported(name: String) -> Option[String] {
     match name {
-        "counter_exemplars"
-            | "counter_exemplars_empty_brackets"
-            | "exemplars_wide_chars"
-            | "exemplars_with_hash_in_label_values"
-            | "gaugehistogram_exemplars"
-            | "histogram_exemplars" => Some("exemplars"),
-        "simple_gaugehistogram" | "negative_bucket_gaugehistogram" => Some("gaugehistogram"),
+        "simple_gaugehistogram"
+            | "negative_bucket_gaugehistogram"
+            | "gaugehistogram_exemplars" => Some("gaugehistogram"),
         "simple_summary" | "summary_quantiles" | "roundtrip" => Some("summary"),
         "simple_stateset" => Some("stateset"),
         "info_timestamps" => Some("info"),
@@ -697,7 +709,7 @@ fn openmetrics_parser_cases_match_upstream_verdicts() {
     if !string.is_empty(bad) {
         fail("verdicts differ: \(bad)")
     }
-    if checked != 194 {
-        fail("OpenMetrics e03cda2 has 211 text parser cases, 17 of them unsupported")
+    if checked != 199 {
+        fail("OpenMetrics e03cda2 has 211 text parser cases, 12 of them unsupported")
     }
 }

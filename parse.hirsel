@@ -107,10 +107,12 @@ fn decoded(s: String, mut i: u64, quoted: bool, open: bool) -> Result[String, Pr
     Ok(take out)
 }
 
+type LabelSyntax: key = Prometheus | OpenMetrics | Exemplar
+
 fn label_spans(
     s: String,
     mut i: u64,
-    open: bool,
+    syntax: LabelSyntax,
     mut spans: List[(u64, u64, u64, u64)],
     mut escaped: List[String],
 ) -> Result[(), Problem] {
@@ -119,7 +121,9 @@ fn label_spans(
     let mut valid_and_sorted = true
     i += 1
     loop {
-        spaces(b, mut i)
+        if syntax != Exemplar {
+            spaces(b, mut i)
+        }
         if i >= n {
             return Error(InvalidLabels)
         }
@@ -143,12 +147,16 @@ fn label_spans(
         if ne == ns || (ne - ns >= 2 && b[ns] == b'_' && b[ns + 1] == b'_') {
             ok = false
         }
-        spaces(b, mut i)
+        if syntax != Exemplar {
+            spaces(b, mut i)
+        }
         if i >= n || b[i] != b'=' {
             return Error(InvalidLabels)
         }
         i += 1
-        spaces(b, mut i)
+        if syntax != Exemplar {
+            spaces(b, mut i)
+        }
         if i >= n || b[i] != b'"' {
             return Error(InvalidLabels)
         }
@@ -162,7 +170,7 @@ fn label_spans(
         if b[end] == b'"' {
             i = end + 1
         } else {
-            let value = decoded(s, mut i, true, open)?
+            let value = decoded(s, mut i, true, syntax != Prometheus)?
             vs = n + 1 + list.len(escaped)
             ve = 0
             list.push(mut escaped, take value)
@@ -179,7 +187,9 @@ fn label_spans(
             }
         }
         list.push(mut spans, (ns, ne, vs, ve))
-        spaces(b, mut i)
+        if syntax != Exemplar {
+            spaces(b, mut i)
+        }
         if i >= n {
             return Error(InvalidLabels)
         }
@@ -191,7 +201,7 @@ fn label_spans(
             return Error(InvalidLabels)
         }
         i += 1
-        if open && i < n && b[i] == b'}' {
+        if syntax != Prometheus && i < n && b[i] == b'}' {
             return Error(InvalidLabels)
         }
     }
@@ -1053,6 +1063,7 @@ fn record(
     spans: List[(u64, u64, u64, u64)],
     mut escaped: List[String],
     take stamp: Option[registry.Timestamp],
+    exemplar_value: Option[f64],
     part: Part,
     text: String,
     line: u64,
@@ -1084,6 +1095,15 @@ fn record(
                 Greater => break,
                 Less => (),
             }
+        }
+    }
+    if let Some(value) = exemplar_value {
+        if let Some(upper) = le {
+            if !float.le(value, upper) {
+                return Error(InvalidHistogram)
+            }
+        } else if builder.family.kind != CounterKind {
+            return Error(Syntax)
         }
     }
     let (index, hash) = find_point(builder, s, spans, escaped, skip, part)
@@ -1137,6 +1157,42 @@ fn record(
     Ok(())
 }
 
+fn exemplar(s: String, mut i: u64) -> Result[f64, Problem] {
+    let b = string.as_bytes(s)
+    let n = list.len(b)
+    separator(b, mut i)?
+    if i == n || b[i] != b'#' {
+        return Error(Syntax)
+    }
+    i += 1
+    separator(b, mut i)?
+    if i == n || b[i] != b'{' {
+        return Error(Syntax)
+    }
+    let mut spans: List[(u64, u64, u64, u64)] = []
+    let mut escaped: List[String] = []
+    label_spans(s, mut i, Exemplar, mut spans, mut escaped)?
+    let mut size = 0u64
+    for sp in spans {
+        size += sp.1 - sp.0
+        size += if sp.2 > n {
+            string.scalar_count(escaped[sp.2 - n - 1])
+        } else {
+            string.scalar_count(string.slice(s, sp.2, sp.3))
+        }
+        if size > 128 {
+            return Error(Limit)
+        }
+    }
+    separator(b, mut i)?
+    let value = numeric(token(s, mut i))?
+    if i < n {
+        separator(b, mut i)?
+        let _ = timestamp(token(s, mut i), true)?
+    }
+    Ok(value)
+}
+
 fn parse_line(
     mut parser: Parser,
     s: String,
@@ -1181,7 +1237,12 @@ fn parse_line(
         list.clear(mut escaped)
     }
     if i < n && b[i] == b'{' {
-        label_spans(s, mut i, parser.open, mut spans, mut escaped)?
+        let syntax = if parser.open {
+            OpenMetrics
+        } else {
+            Prometheus
+        }
+        label_spans(s, mut i, syntax, mut spans, mut escaped)?
         if parser.open && i < n && !whitespace(b[i]) {
             return Error(Syntax)
         }
@@ -1190,6 +1251,7 @@ fn parse_line(
     let mut text_end = i
     let mut ts_start = i
     let mut ts_end = i
+    let mut exemplar_value: Option[f64] = None
     if parser.open {
         separator(b, mut i)?
         text_start = i
@@ -1197,7 +1259,7 @@ fn parse_line(
         text_end = i
         ts_start = i
         ts_end = i
-        if i < n {
+        if i < n && (i + 1 == n || b[i + 1] != b'#') {
             separator(b, mut i)?
             ts_start = i
             let _ = token(s, mut i)
@@ -1205,6 +1267,9 @@ fn parse_line(
             if ts_start == ts_end {
                 return Error(Syntax)
             }
+        }
+        if i < n {
+            exemplar_value = Some(exemplar(s, mut i)?)
         }
     } else {
         spaces(b, mut i)
@@ -1234,6 +1299,7 @@ fn parse_line(
         spans,
         mut escaped,
         take stamp,
+        exemplar_value,
         part,
         text,
         parser.line,

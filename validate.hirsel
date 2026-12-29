@@ -91,7 +91,23 @@ pub fn escape_label(value: String) -> String {
 }
 
 pkg fn hash_bytes(seed: u64, b: Bytes) -> u64 {
-    let h = int.wrapping_mul(seed ^ std.check.xxh3(b, 0, list.len(b)), 0x9e3779b97f4a7c15)
+    let n = list.len(b)
+    let word: u64 = if n > 8 {
+        std.check.xxh3(b, 0, n)
+    } else if n >= 4 {
+        let lo: u64 = int.widen(list.word_le::[u32](b, 0))
+        let hi: u64 = int.widen(list.word_le::[u32](b, n - 4))
+        lo | (hi << 32)
+    } else if n >= 2 {
+        let lo: u64 = int.widen(list.word_le::[u16](b, 0))
+        let hi: u64 = int.widen(b[n - 1])
+        lo | (hi << 16)
+    } else if n == 1 {
+        int.widen(b[0])
+    } else {
+        0
+    }
+    let h = int.wrapping_mul(int.wrapping_add(seed, n) ^ word, 0x9e3779b97f4a7c15)
     h ^ (h >> 33)
 }
 

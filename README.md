@@ -84,9 +84,11 @@ use binary64. Histogram counts use unsigned 64-bit integers.
 
 The parser accepts a single snapshot with one point per label set.
 Histogram components must agree on timestamp and include a cumulative
-`+Inf` bucket. Additional metric types, exemplars, creation-time samples
-and quoted metric names are outside this subset. An unknown
-escape is an error in Prometheus text and is kept as written in
+`+Inf` bucket. The reader validates and discards OpenMetrics exemplars on
+counter totals and histogram buckets. Their label names and decoded values
+together may contain at most 128 Unicode code points. Additional metric
+types, creation-time samples and quoted metric names are outside this subset.
+An unknown escape is an error in Prometheus text and is kept as written in
 OpenMetrics. The parser reports a `ParseError` with a one-based `line` and a
 `problem`. Limits are 1 MiB per input, 16,384 lines, 16 KiB per line,
 2,048 families and 128 labels per sample including `le`.
