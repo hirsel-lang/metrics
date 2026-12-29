@@ -782,20 +782,6 @@ fn component(
     Ok(())
 }
 
-fn hash_bytes(seed: u64, b: Bytes) -> u64 {
-    let h = int.wrapping_mul(seed ^ std.check.xxh3(b, 0, list.len(b)), 0x9e3779b97f4a7c15)
-    h ^ (h >> 33)
-}
-
-fn hash_labels(labels: List[(String, String)]) -> u64 {
-    let mut h = int.wrapping_mul(list.len(labels) ^ 0x517cc1b727220a95, 0x9e3779b97f4a7c15)
-    for pair in labels {
-        h = hash_bytes(h, string.as_bytes(pair.0))
-        h = hash_bytes(h, string.as_bytes(pair.1))
-    }
-    h
-}
-
 fn hash_spans(
     s: String,
     spans: List[(u64, u64, u64, u64)],
@@ -819,33 +805,33 @@ fn hash_spans(
     if list.is_empty(escaped) {
         for i in 0u64 .. first {
             let sp = spans[i]
-            h = hash_bytes(h, list.slice(b, sp.0, sp.1))
-            h = hash_bytes(h, list.slice(b, sp.2, sp.3))
+            h = validate.hash_bytes(h, list.slice(b, sp.0, sp.1))
+            h = validate.hash_bytes(h, list.slice(b, sp.2, sp.3))
         }
         for i in first .. effective {
             let sp = spans[i + 1]
-            h = hash_bytes(h, list.slice(b, sp.0, sp.1))
-            h = hash_bytes(h, list.slice(b, sp.2, sp.3))
+            h = validate.hash_bytes(h, list.slice(b, sp.0, sp.1))
+            h = validate.hash_bytes(h, list.slice(b, sp.2, sp.3))
         }
         return h
     }
     let n = list.len(b)
     for i in 0u64 .. first {
         let sp = spans[i]
-        h = hash_bytes(h, list.slice(b, sp.0, sp.1))
+        h = validate.hash_bytes(h, list.slice(b, sp.0, sp.1))
         h = if sp.2 > n {
-            hash_bytes(h, string.as_bytes(escaped[sp.2 - n - 1]))
+            validate.hash_bytes(h, string.as_bytes(escaped[sp.2 - n - 1]))
         } else {
-            hash_bytes(h, list.slice(b, sp.2, sp.3))
+            validate.hash_bytes(h, list.slice(b, sp.2, sp.3))
         }
     }
     for i in first .. effective {
         let sp = spans[i + 1]
-        h = hash_bytes(h, list.slice(b, sp.0, sp.1))
+        h = validate.hash_bytes(h, list.slice(b, sp.0, sp.1))
         h = if sp.2 > n {
-            hash_bytes(h, string.as_bytes(escaped[sp.2 - n - 1]))
+            validate.hash_bytes(h, string.as_bytes(escaped[sp.2 - n - 1]))
         } else {
-            hash_bytes(h, list.slice(b, sp.2, sp.3))
+            validate.hash_bytes(h, list.slice(b, sp.2, sp.3))
         }
     }
     h
@@ -1053,7 +1039,7 @@ fn index_point(mut builder: Builder, id: u64, h: u64) {
             return
         }
         for k in 0u64 .. id + 1 {
-            let hk = hash_labels(builder.family.points[k].labels)
+            let hk = validate.hash_labels(builder.family.points[k].labels)
             insert_index(mut builder, hk, k)
         }
         return

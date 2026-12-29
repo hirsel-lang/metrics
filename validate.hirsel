@@ -89,3 +89,17 @@ pub fn escape_label(value: String) -> String {
     push_escaped(mut out, value, true)
     take out
 }
+
+pkg fn hash_bytes(seed: u64, b: Bytes) -> u64 {
+    let h = int.wrapping_mul(seed ^ std.check.xxh3(b, 0, list.len(b)), 0x9e3779b97f4a7c15)
+    h ^ (h >> 33)
+}
+
+pkg fn hash_labels(labels: List[(String, String)]) -> u64 {
+    let mut h = int.wrapping_mul(list.len(labels) ^ 0x517cc1b727220a95, 0x9e3779b97f4a7c15)
+    for pair in labels {
+        h = hash_bytes(h, string.as_bytes(pair.0))
+        h = hash_bytes(h, string.as_bytes(pair.1))
+    }
+    h
+}

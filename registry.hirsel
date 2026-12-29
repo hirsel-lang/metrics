@@ -57,7 +57,8 @@ pub type MetricFamily: shareable + send {
 
 type SeriesIndex: send {
     bounds: List[f64],
-    recent: Map[List[(String, String)], u64],
+    recent: Map[u64, u64],
+    collisions: Map[List[(String, String)], u64],
     dirty: List[u64]
 }
 
@@ -85,9 +86,10 @@ pub fn families(mut r: Registry) -> View[List[MetricFamily]] in r {
             }
             list.clear(mut r.indices[i].dirty)
         }
-        let recent = map.len(r.indices[i].recent)
+        let recent = pending(r.indices[i])
         if recent > 0 {
             r.indices[i].recent = map.new()
+            r.indices[i].collisions = map.new()
             settle(mut r.items[i].points, recent)
         }
     }
@@ -317,7 +319,12 @@ fn register(
     list.insert(
         mut r.indices,
         pos,
-        SeriesIndex(bounds: clone(bounds), recent: map.new(), dirty: list.new()),
+        SeriesIndex(
+            bounds: clone(bounds),
+            recent: map.new(),
+            collisions: map.new(),
+            dirty: list.new(),
+        ),
     )
     Ok(())
 }
@@ -412,15 +419,36 @@ fn update(
     Ok(())
 }
 
+fn pending(index: SeriesIndex) -> u64 {
+    map.len(index.recent) + map.len(index.collisions)
+}
+
 fn series(mut r: Registry, i: u64, labels: List[(String, String)]) -> Result[u64, Error] {
     let n = list.len(r.items[i].points)
-    let settled = n - map.len(r.indices[i].recent)
+    let settled = n - pending(r.indices[i])
     if let Ok(index) = find_series(list.slice(r.items[i].points, 0, settled), labels) {
         return Ok(index)
     }
-    if let Some(index) = map.get(r.indices[i].recent, labels) {
-        return Ok(index)
+    recent_series(mut r, i, labels, validate.hash_labels(labels))
+}
+
+fn recent_series(
+    mut r: Registry,
+    i: u64,
+    labels: List[(String, String)],
+    hash: u64,
+) -> Result[u64, Error] {
+    let first = map.get(r.indices[i].recent, hash)
+    if let Some(index) = first {
+        if r.items[i].points[index].labels == labels {
+            return Ok(index)
+        }
+        if let Some(other) = map.get(r.indices[i].collisions, labels) {
+            return Ok(other)
+        }
     }
+    let collision = option.is_some(first)
+    let n = list.len(r.items[i].points)
     if r.items[i].kind == HistogramKind {
         for pair in labels {
             if pair.0 == "le" {
@@ -433,7 +461,11 @@ fn series(mut r: Registry, i: u64, labels: List[(String, String)]) -> Result[u64
         mut r.items[i].points,
         Point(labels: clone(labels), timestamp: None, reading: take reading),
     )
-    map.insert(mut r.indices[i].recent, clone(labels), n)
+    if collision {
+        map.insert(mut r.indices[i].collisions, clone(labels), n)
+    } else {
+        map.insert(mut r.indices[i].recent, hash, n)
+    }
     r.changed = true
     Ok(n)
 }

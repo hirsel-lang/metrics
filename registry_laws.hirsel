@@ -68,3 +68,37 @@ fn histogram_scrapes_merge_new_series_with_updated_points() {
         }
     }
 }
+
+@test
+fn colliding_recent_labels_keep_distinct_readings_across_scrapes() {
+    let mut r = new()
+    result.unwrap(register_counter(mut r, "c", "", None))
+    for batch in [["z", "a", "m"], ["y", "b", "n"]] {
+        for pass in 0u64 .. 2 {
+            for j in 0u64 .. 3 {
+                let labels: List[(String, String)] = [("route", clone(batch[j]))]
+                let i = result.unwrap(recent_series(mut r, 0, labels, 42))
+                let value: f64 = float.from_int(j + 1)
+                assert(!result.unwrap(record(mut r.items[0].points[i].reading, Add, value)))
+            }
+        }
+        assert(pending(r.indices[0]) == 3)
+        let points = families(mut r)[0].points
+        for j in 0u64 .. 3 {
+            let labels: List[(String, String)] = [("route", clone(batch[j]))]
+            let i = result.unwrap(find_series(points, labels))
+            let Total(c) = points[i].reading else {
+                fail("missing counter")
+            }
+            assert(float.eq(c.value, float.from_int(2 * (j + 1))))
+        }
+        assert(pending(r.indices[0]) == 0)
+    }
+    for name in ["a", "b", "m", "n", "y", "z"] {
+        result.unwrap(inc(mut r, "c", [("route", clone(name))], 1.0))
+    }
+    assert(
+        expfmt.encode_prometheus(families(mut r))
+            == "# HELP c_total \n# TYPE c_total counter\nc_total{route=\"a\"} 5\nc_total{route=\"b\"} 5\nc_total{route=\"m\"} 7\nc_total{route=\"n\"} 7\nc_total{route=\"y\"} 3\nc_total{route=\"z\"} 3\n",
+    )
+}
