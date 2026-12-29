@@ -45,4 +45,5 @@ jobs:
         hirsel.ai/metrics@1/laws/label_escapes_across_byte_boundaries
         hirsel.ai/metrics@1/registry/histogram_scrapes_merge_new_series_with_updated_points
         hirsel.ai/metrics@1/registry/overflow_preserves_pending_and_cumulative_counts
+        hirsel.ai/metrics@1/registry/colliding_recent_labels_keep_distinct_readings_across_scrapes
       floors: '{".": 16}'
