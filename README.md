@@ -13,9 +13,11 @@ Install from GitHub with `hirsel add github:hirsel-lang/metrics --as metrics`.
 @test
 fn requests() -> Result[(), ()] {
     let mut r = metrics.registry.new()
-    result.unwrap(metrics.registry.register_counter(mut r, "requests", "Requests", None))
-    result.unwrap(metrics.registry.inc(mut r, "requests", [("method", "GET")], 1.0))
-    let text = metrics.expfmt.encode_openmetrics(metrics.registry.families(mut r))
+    let requests = result.unwrap(
+        metrics.registry.register_counter(mut r, "requests", "Requests", None),
+    )
+    result.unwrap(metrics.registry.inc(mut r, requests, [("method", "GET")], 1.0))
+    let text = metrics.expfmt.scrape_openmetrics(mut r)
     let parsed = result.unwrap(metrics.expfmt.parse_text(text))
     assert(metrics.expfmt.encode_openmetrics(parsed) == text)
     Ok(())
@@ -36,25 +38,39 @@ requests_total{method="GET"} 1.0
   the base name, as in `delay_seconds` and `Some("seconds")`. A counter can
   be registered and updated with or without the trailing `_total`.
   Registration reserves derived sample names and rejects duplicates.
-* `inc`, `dec`, `set` and `observe` take a mutable registry, name, list of
-  label pairs and an `f64`. Each label set starts at zero on first update.
-  Counters accept nonnegative increments. Gauges support all three scalar
-  operations, including setting IEEE special values. Histograms accept
-  finite observations. A failed operation leaves the registry unchanged.
-  A registry is `send`: for concurrent updates let one task own it and send
-  it messages.
-  Every distinct label set is kept for the life of the registry, so do not
-  use unbounded values such as user or request identifiers as labels.
+* Registering returns a handle, `Family[Counter]`, `Family[Gauge]` or
+  `Family[Histogram]`. `inc` takes a counter, `add` and `set` a gauge and
+  `observe` a histogram, so the wrong operation does not compile. Each takes
+  the mutable registry, the handle, a list of label pairs and an `f64`.
+  Each label set starts at zero on first update. Counters accept nonnegative
+  increments, gauges any value and histograms finite observations. A failed
+  operation leaves the registry unchanged.
+* `series` finds or adds one label set and returns a `Series` handle.
+  `inc_at`, `add_at`, `set_at` and `observe_at` record through it without
+  looking at labels. Hold one wherever the labels are known in advance.
+* A handle fits the registry that made it, and any other that registered the
+  same families, and for a `Series` added the same label sets, in the same
+  order. Any other registry refuses it with `ForeignHandle`.
+* Labels may come in any order and always find the same series. Labels in name
+  order are found fastest, because others are copied and sorted first.
+* A lookup compares at most two stored label sets, even if somebody chooses
+  labels whose hashes collide. Every distinct label set is kept for the life of
+  the registry, so do not use unbounded values such as user or request
+  identifiers as labels.
+* A registry is `send`: for concurrent updates let one task own it and send it
+  messages.
 * The final argument to `register_histogram` is a strictly increasing list
   of finite inclusive upper bounds. The registry adds the cumulative
   `+Inf` bucket. Use `linear_buckets(start, width, count)`,
   `exponential_buckets(start, factor, count)` or `http_buckets()` for the
   standard HTTP latency bounds in seconds (5 ms through 10 s).
-* `families` takes the registry as `mut`, puts new series in place and
-  borrows it in lexicographic family and label-set order. Each `MetricFamily` has metadata and a list of points. Match a
-  point's reading on `Total(Counter)`, `Level(Gauge)`,
-  `Distribution(Histogram)` or `Untyped(f64)`. Each histogram has
-  cumulative buckets, an exact unsigned count and an optional sum.
+* `families` returns a copy of all families in lexicographic family and
+  label-set order. Each `MetricFamily` has metadata and a list of points. Match
+  a point's reading on `Total(Counter)`, `Level(Gauge)`,
+  `Distribution(Histogram)` or `Untyped(f64)`. Each histogram has cumulative
+  buckets, an exact unsigned count and an optional sum. It takes the registry
+  as `mut` to sort the series added since the last read. To write text, use
+  `scrape_prometheus` or `scrape_openmetrics`, which need no copy.
 
 ## Validation
 
@@ -67,8 +83,9 @@ are errors even if both values agree. Histograms reserve `le`.
 
 ## Text codecs
 
-Pass the ordered families from the registry or parser to
-`expfmt.encode_prometheus` or `expfmt.encode_openmetrics`. Prometheus uses
+`expfmt.scrape_prometheus` and `expfmt.scrape_openmetrics` write a registry.
+`expfmt.encode_prometheus` and `expfmt.encode_openmetrics` write ordered
+families, such as those from the parser, in the same way. Prometheus uses
 the counter suffix on metadata and samples. OpenMetrics uses it on samples,
 includes units and ends with `# EOF`. For histograms with negative bounds
 or a negative sum, OpenMetrics omits the sum and count as a pair. The

@@ -4,8 +4,8 @@ pub type Error: key =
     BadName
     | BadUnit
     | DuplicateFamily
-    | UnknownFamily
     | TypeMismatch
+    | ForeignHandle
     | InvalidLabels
     | InvalidBuckets
     | InvalidValue
@@ -55,139 +55,66 @@ pub type MetricFamily: shareable + send {
     points: List[Point]
 }
 
-type SeriesIndex: send {
+/// A registered family. `M` is `Counter`, `Gauge` or `Histogram`.
+/// It stands for the family's name and kind, so it also fits another registry
+/// that registered the same families in the same order. Any other registry
+/// refuses it with `ForeignHandle`.
+pub opaque type Family[M]: key + shareable + send {
+    at: u64,
+    mark: u64
+}
+
+/// One label set of a family.
+pub opaque type Series[M]: key + shareable + send {
+    family: u64,
+    at: u64,
+    mark: u64
+}
+
+type Row {
+    key: u64,
+    // Tells the family and label set apart from those of a foreign handle.
+    mark: u64,
+    // The sum of a histogram.
+    value: f64,
+    // Observations, for a histogram.
+    count: u64
+}
+
+type Store: send {
+    rows: List[Row],
     bounds: List[f64],
-    recent: Map[u64, u64],
-    collisions: Map[List[(String, String)], u64],
-    dirty: List[u64]
+    // One count per bound for each row. A value counts in the first bucket
+    // that holds it, or only in Row.count if that is +Inf.
+    buckets: List[u64],
+    // The label sets of all rows, one after the other, as `flatten` writes them.
+    keys: Bytes,
+    // The same label sets as a scrape writes them. For each row the place for
+    // `le` in its text, and where its text ends.
+    labels: String,
+    cuts: List[(u64, u64)],
+    index: Map[u64, u64],
+    // Rows whose hash another row had first.
+    collided: Map[Bytes, u64],
+    // The first rows, sorted by label set. The rest came after the last read.
+    order: List[u64],
+    mark: u64,
+    // Its points stay empty.
+    meta: MetricFamily
 }
 
 pub opaque type Registry: send {
-    items: List[MetricFamily],
-    indices: List[SeriesIndex],
-    reserved: Map[String, Option[u64]],
-    changed: bool
+    stores: List[Store],
+    // Stores sorted by name.
+    order: List[u64],
+    // Every reserved sample name. Family names have their kind.
+    names: Map[String, Option[Kind]],
+    // Length of the last scrape's text, a good first size for the next.
+    text_len: u64
 }
 
 pub fn new() -> Registry {
-    Registry(items: list.new(), indices: list.new(), reserved: map.new(), changed: false)
-}
-
-pub fn families(mut r: Registry) -> View[List[MetricFamily]] in r {
-    if !r.changed {
-        return view r.items
-    }
-    for i in 0u64 .. list.len(r.items) {
-        if !list.is_empty(r.indices[i].dirty) {
-            for j in r.indices[i].dirty {
-                if let Distribution(mut h) = r.items[i].points[j].reading {
-                    accumulate(mut h)
-                }
-            }
-            list.clear(mut r.indices[i].dirty)
-        }
-        let recent = pending(r.indices[i])
-        if recent > 0 {
-            r.indices[i].recent = map.new()
-            r.indices[i].collisions = map.new()
-            settle(mut r.items[i].points, recent)
-        }
-    }
-    r.changed = false
-    view r.items
-}
-
-fn accumulate(mut h: Histogram) {
-    let last = list.len(h.buckets) - 1
-    if h.buckets[last].cumulative == h.count {
-        return
-    }
-    let mut total = 0u64
-    for k in 0u64 .. last {
-        total += h.buckets[k].cumulative
-        h.buckets[k].cumulative = total
-    }
-    h.buckets[last].cumulative = h.count
-}
-
-fn record_bucket(mut h: Histogram, x: f64) -> bool {
-    let last = list.len(h.buckets) - 1
-    if last <= 1 {
-        if last == 1 && float.le(x, h.buckets[0].upper) {
-            h.buckets[0].cumulative += 1
-        }
-        h.buckets[last].cumulative += 1
-        return false
-    }
-    let first = h.buckets[last].cumulative == h.count
-    if first && h.count != 0 {
-        let mut k = last - 1
-        while k > 0 {
-            h.buckets[k].cumulative -= h.buckets[k - 1].cumulative
-            k -= 1
-        }
-    }
-    let k = list.partition_point(
-        h.buckets,
-        x,
-        fn(b: Bucket, value: f64) -> bool noalloc {
-            float.lt(b.upper, value)
-        },
-    )
-    if k < last {
-        h.buckets[k].cumulative += 1
-    }
-    first
-}
-
-fn by_labels(a: Point, b: Point) -> Order {
-    order.compare(a.labels, b.labels)
-}
-
-fn find_series(points: List[Point], labels: List[(String, String)]) -> Result[u64, u64] {
-    list.binary_search_by(
-        points,
-        scoped fn(p: Point) -> Order {
-            order.compare(p.labels, labels)
-        },
-    )
-}
-
-fn settle(mut points: List[Point], recent: u64) {
-    let n = list.len(points)
-    let mut left = n - recent
-    if recent <= 2 {
-        for j in left .. n {
-            if let Error(at) = find_series(list.slice(points, 0, j), points[j].labels) {
-                let mut k = j
-                while k > at {
-                    list.swap(mut points, k, k - 1)
-                    k -= 1
-                }
-            }
-        }
-        return
-    }
-    if recent >= left {
-        list.sort(mut points, by_labels)
-        return
-    }
-    let mut tail: List[Point] = list.with_capacity(recent)
-    for j in left .. n {
-        let empty = Point(labels: [], timestamp: None, reading: Untyped(0.0))
-        list.push(mut tail, list.set(mut points, j, take empty))
-    }
-    list.sort(mut tail, by_labels)
-    let mut end = n
-    while let Some(take p) = list.pop(mut tail) {
-        while left > 0 && by_labels(points[left - 1], p) == Greater {
-            end -= 1
-            left -= 1
-            list.swap(mut points, left, end)
-        }
-        end -= 1
-        points[end] = take p
-    }
+    Registry(stores: list.new(), order: list.new(), names: map.new(), text_len: 0)
 }
 
 pub fn http_buckets() -> List[f64] {
@@ -257,23 +184,14 @@ pkg fn names(name: String, kind: Kind) -> List[String] {
     }
 }
 
-fn registration_position(r: Registry, name: String) -> Result[u64, u64] {
-    list.binary_search_by(
-        r.items,
-        scoped fn(f: MetricFamily) -> Order {
-            order.compare(f.name, name)
-        },
-    )
-}
-
-fn register(
+fn register[M](
     mut r: Registry,
     raw: String,
     help: String,
     unit: Option[String],
     kind: Kind,
     bounds: List[f64],
-) -> Result[(), Error] {
+) -> Result[Family[M], Error] {
     let name = base_name(raw, kind)
     if !validate.metric_name(name) {
         return Error(BadName)
@@ -286,61 +204,70 @@ fn register(
     if !valid_bounds(bounds) {
         return Error(InvalidBuckets)
     }
-    let pos = match registration_position(r, name) {
-        Ok(i) => return Error(
-            if r.items[i].kind == kind {
-                DuplicateFamily
-            } else {
-                TypeMismatch
-            },
-        ),
-        Error(i) => i,
-    }
     let reserved = names(name, kind)
     for alias in reserved {
-        if map.get(r.reserved, alias) != None {
-            return Error(DuplicateFamily)
+        if let Some(other) = map.get(r.names, alias) {
+            let same_name = alias == name && option.is_some(other)
+            return Error(
+                if same_name && other != Some(kind) {
+                    TypeMismatch
+                } else {
+                    DuplicateFamily
+                },
+            )
         }
     }
-    for j in pos .. list.len(r.items) {
-        let _ = map.update(
-            mut r.reserved,
-            r.items[j].name,
-            scoped fn(mut index: Option[u64]) {
-                index = Some(j + 1)
-            },
-        )
-    }
     for take alias in take reserved {
-        let index = if alias == name {
-            Some(pos)
+        let known = if alias == name {
+            Some(kind)
         } else {
             None
         }
-        map.insert(mut r.reserved, take alias, index)
+        map.insert(mut r.names, take alias, known)
     }
-    list.insert(
-        mut r.items,
-        pos,
-        MetricFamily(
-            name: take name,
-            help: Some(clone(help)),
-            unit: clone(unit),
-            kind,
-            points: list.new(),
-        ),
+    let tag: u64 = match kind {
+        CounterKind => 1,
+        GaugeKind => 2,
+        HistogramKind => 3,
+        Unknown => 4,
+    }
+    let mark = int.wrapping_add(
+        std.check.xxh3(string.as_bytes(name), 0, string.byte_len(name)),
+        tag,
     )
-    list.insert(
-        mut r.indices,
-        pos,
-        SeriesIndex(
+    let at = list.len(r.stores)
+    let place = match list.binary_search_by(
+        r.order,
+        scoped fn(i: u64) -> Order {
+            order.compare(r.stores[i].meta.name, name)
+        },
+    ) {
+        Ok(i) | Error(i) => i,
+    }
+    list.insert(mut r.order, place, at)
+    list.push(
+        mut r.stores,
+        Store(
+            mark,
+            meta: MetricFamily(
+                name: take name,
+                help: Some(clone(help)),
+                unit: clone(unit),
+                kind,
+                points: list.new(),
+            ),
             bounds: clone(bounds),
-            recent: map.new(),
-            collisions: map.new(),
-            dirty: list.new(),
+            rows: list.new(),
+            buckets: list.new(),
+            keys: [],
+            labels: string.new(),
+            cuts: list.new(),
+            index: map.new(),
+            collided: map.new(),
+            order: list.new(),
         ),
     )
-    Ok(())
+    Ok(Family(at, mark))
 }
 
 pub fn register_counter(
@@ -348,7 +275,7 @@ pub fn register_counter(
     name: String,
     help: String,
     unit: Option[String],
-) -> Result[(), Error] {
+) -> Result[Family[Counter], Error] {
     register(mut r, name, help, unit, CounterKind, [])
 }
 
@@ -357,7 +284,7 @@ pub fn register_gauge(
     name: String,
     help: String,
     unit: Option[String],
-) -> Result[(), Error] {
+) -> Result[Family[Gauge], Error] {
     register(mut r, name, help, unit, GaugeKind, [])
 }
 
@@ -367,8 +294,305 @@ pub fn register_histogram(
     help: String,
     unit: Option[String],
     bounds: List[f64],
-) -> Result[(), Error] {
+) -> Result[Family[Histogram], Error] {
     register(mut r, name, help, unit, HistogramKind, bounds)
+}
+
+// A flat key is a label set in one piece: the number of pairs as u32, then for
+// each pair the lengths of its name and value, also u32, and their text. No key
+// begins another.
+fn push_pair(mut key: Bytes, pair: (String, String)) {
+    list.put_word_le(mut key, string.byte_len(pair.0) | string.byte_len(pair.1) << 32)
+    list.append(mut key, string.as_bytes(pair.0))
+    list.append(mut key, string.as_bytes(pair.1))
+}
+
+// The number of pairs, and where the first begins.
+fn count_at(keys: Bytes, at: u64) -> (u64, u64) noalloc {
+    (int.widen(list.word_le::[u32](keys, at)), at + 4)
+}
+
+// Where the name, the value and the next pair begin.
+fn pair_at(keys: Bytes, at: u64) -> (u64, u64, u64) noalloc {
+    let lens: u64 = list.word_le(keys, at)
+    let value = at + 8 + (lens & 0xffffffff)
+    (at + 8, value, value + (lens >> 32))
+}
+
+fn by_labels(keys: Bytes, a: u64, b: u64) -> Order noalloc {
+    let (m, i) = count_at(keys, a)
+    let (n, j) = count_at(keys, b)
+    let mut i = i
+    let mut j = j
+    for _ in 0u64 .. order.min(m, n) {
+        let x = pair_at(keys, i)
+        let y = pair_at(keys, j)
+        if x.1 - x.0 != y.1 - y.0 {
+            return list.compare_bytes(list.slice(keys, x.0, x.1), list.slice(keys, y.0, y.1))
+        }
+        // Names of one length: the name and value compare as one text.
+        let pair = list.compare_bytes(list.slice(keys, x.0, x.2), list.slice(keys, y.0, y.2))
+        if pair != Equal {
+            return pair
+        }
+        i = x.2
+        j = y.2
+    }
+    order.compare(m, n)
+}
+
+fn text(keys: Bytes, from: u64, to: u64) -> String {
+    let Some(t) = string.view_utf8(list.slice(keys, from, to)) else {
+        fail("label text")
+    }
+    string.from(t)
+}
+
+fn pairs(keys: Bytes, at: u64) -> List[(String, String)] {
+    let (n, start) = count_at(keys, at)
+    let mut out: List[(String, String)] = list.with_capacity(n)
+    let mut next = start
+    for _ in 0u64 .. n {
+        let (name, value, end) = pair_at(keys, next)
+        list.push(mut out, (text(keys, name, value), text(keys, value, end)))
+        next = end
+    }
+    take out
+}
+
+fn holds(keys: Bytes, at: u64, labels: List[(String, String)]) -> bool noalloc {
+    let (n, start) = count_at(keys, at)
+    if n != list.len(labels) {
+        return false
+    }
+    let mut next = start
+    for pair in labels {
+        let (name, value, end) = pair_at(keys, next)
+        if list.slice(keys, name, value) != string.as_bytes(pair.0)
+            || list.slice(keys, value, end) != string.as_bytes(pair.1) {
+            return false
+        }
+        next = end
+    }
+    true
+}
+
+fn locate[M](
+    mut r: Registry,
+    f: Family[M],
+    labels: List[(String, String)],
+    valid: bool,
+) -> Result[u64, Error] {
+    if f.at >= list.len(r.stores) || r.stores[f.at].mark != f.mark {
+        return Error(ForeignHandle)
+    }
+    if !valid {
+        return Error(InvalidValue)
+    }
+    // Only labels that `create` has checked can be found.
+    if let Some(at) = map.get(r.stores[f.at].index, validate.hash_labels(labels)) {
+        let s = view r.stores[f.at]
+        if holds(s.keys, s.rows[at].key, labels) {
+            return Ok(at)
+        }
+    }
+    create(mut r.stores[f.at], labels)
+}
+
+fn create(mut s: Store, labels: List[(String, String)]) -> Result[u64, Error] {
+    let sorted = validate.canonical_labels(labels, false) ?=> InvalidLabels
+    for pair in sorted {
+        // A flat key holds lengths as u32.
+        if string.byte_len(pair.0) | string.byte_len(pair.1) > 0xffffffff
+            || s.meta.kind == HistogramKind && pair.0 == "le" {
+            return Error(InvalidLabels)
+        }
+    }
+    Ok(row_of(mut s, sorted, validate.hash_labels(sorted)))
+}
+
+// The row of a checked label set, which is a new one if there is none.
+fn row_of(mut s: Store, labels: List[(String, String)], hash: u64) -> u64 {
+    let first: Option[u64] = match map.get(s.index, hash) {
+        Some(i) => Some(i),
+        None => None,
+    }
+    if let Some(i) = first {
+        if holds(s.keys, s.rows[i].key, labels) {
+            return i
+        }
+    }
+    let at = list.len(s.rows)
+    let start = list.len(s.keys)
+    let n: u32 = int.truncate(list.len(labels))
+    list.put_word_le(mut s.keys, n)
+    for pair in labels {
+        push_pair(mut s.keys, pair)
+    }
+    if option.is_some(first) {
+        let key: Bytes = clone(list.slice(s.keys, start, list.len(s.keys)))
+        if let Some(i) = map.get(s.collided, key) {
+            list.truncate(mut s.keys, start)
+            return i
+        }
+        map.insert(mut s.collided, take key, at)
+    } else {
+        map.insert(mut s.index, hash, at)
+    }
+    list.fill(mut s.buckets, list.len(s.bounds), 0)
+    let split = expfmt.push_labels(mut s.labels, labels)
+    list.push(mut s.cuts, (split, string.byte_len(s.labels)))
+    list.push(mut s.rows, Row(key: start, mark: s.mark ^ hash, value: 0.0, count: 0))
+    at
+}
+
+/// Finds a label set, or adds it at zero. Recording through the result skips
+/// the labels.
+pub fn series[M](
+    mut r: Registry,
+    f: Family[M],
+    labels: List[(String, String)],
+) -> Result[Series[M], Error] {
+    let at = locate(mut r, f, labels, true)?
+    let mark = r.stores[f.at].rows[at].mark
+    Ok(Series(family: f.at, at, mark))
+}
+
+fn check[M](r: Registry, s: Series[M], valid: bool) -> Result[(), Error] {
+    if s.family >= list.len(r.stores)
+        || s.at >= list.len(r.stores[s.family].rows)
+        || r.stores[s.family].rows[s.at].mark != s.mark {
+        return Error(ForeignHandle)
+    }
+    if valid {
+        Ok(())
+    } else {
+        Error(InvalidValue)
+    }
+}
+
+fn count(mut s: Store, at: u64, x: f64) -> Result[(), Error] {
+    let n = s.rows[at].count
+    if n == 18446744073709551615 {
+        return Error(CountOverflow)
+    }
+    s.rows[at].count = n + 1
+    s.rows[at].value += x
+    let width = list.len(s.bounds)
+    // The first bucket that holds x. A branch here would be mispredicted.
+    let mut k = 0u64
+    let mut rest = width
+    while rest > 0 {
+        let half = (rest + 1) / 2
+        k += if float.lt(s.bounds[k + half - 1], x) {
+            half
+        } else {
+            0
+        }
+        rest -= half
+    }
+    if k < width {
+        s.buckets[at * width + k] += 1
+    }
+    Ok(())
+}
+
+pub fn inc(
+    mut r: Registry,
+    f: Family[Counter],
+    labels: List[(String, String)],
+    amount: f64,
+) -> Result[(), Error] {
+    let at = locate(mut r, f, labels, float.ge(amount, 0.0))?
+    r.stores[f.at].rows[at].value += amount
+    Ok(())
+}
+
+pub fn add(
+    mut r: Registry,
+    f: Family[Gauge],
+    labels: List[(String, String)],
+    amount: f64,
+) -> Result[(), Error] {
+    let at = locate(mut r, f, labels, true)?
+    r.stores[f.at].rows[at].value += amount
+    Ok(())
+}
+
+pub fn set(
+    mut r: Registry,
+    f: Family[Gauge],
+    labels: List[(String, String)],
+    value: f64,
+) -> Result[(), Error] {
+    let at = locate(mut r, f, labels, true)?
+    r.stores[f.at].rows[at].value = value
+    Ok(())
+}
+
+pub fn observe(
+    mut r: Registry,
+    f: Family[Histogram],
+    labels: List[(String, String)],
+    value: f64,
+) -> Result[(), Error] {
+    let at = locate(mut r, f, labels, float.is_finite(value))?
+    count(mut r.stores[f.at], at, value)
+}
+
+pub fn inc_at(mut r: Registry, s: Series[Counter], amount: f64) -> Result[(), Error] {
+    check(r, s, float.ge(amount, 0.0))?
+    r.stores[s.family].rows[s.at].value += amount
+    Ok(())
+}
+
+pub fn add_at(mut r: Registry, s: Series[Gauge], amount: f64) -> Result[(), Error] {
+    check(r, s, true)?
+    r.stores[s.family].rows[s.at].value += amount
+    Ok(())
+}
+
+pub fn set_at(mut r: Registry, s: Series[Gauge], value: f64) -> Result[(), Error] {
+    check(r, s, true)?
+    r.stores[s.family].rows[s.at].value = value
+    Ok(())
+}
+
+pub fn observe_at(mut r: Registry, s: Series[Histogram], value: f64) -> Result[(), Error] {
+    check(r, s, float.is_finite(value))?
+    count(mut r.stores[s.family], s.at, value)
+}
+
+// Sorts the rows added since the last read and merges them into the order.
+fn settle(mut s: Store) {
+    let mut old = list.len(s.order)
+    let mut fresh: List[u64] = list.new()
+    for i in old .. list.len(s.rows) {
+        list.push(mut fresh, i)
+    }
+    let keys = view s.keys
+    let rows = view s.rows
+    list.sort_stable(
+        mut fresh,
+        scoped fn(a: u64, b: u64) -> Order {
+            by_labels(keys, rows[a].key, rows[b].key)
+        },
+    )
+    list.fill(mut s.order, list.len(fresh), 0)
+    while let Some(i) = list.pop(mut fresh) {
+        let place = match list.binary_search_by(
+            list.slice(s.order, 0, old),
+            scoped fn(j: u64) -> Order {
+                by_labels(keys, rows[j].key, rows[i].key)
+            },
+        ) {
+            Ok(j) | Error(j) => j,
+        }
+        let left = list.len(fresh)
+        list.copy_within(mut s.order, place, place + left + 1, old - place)
+        s.order[place + left] = i
+        old = place
+    }
 }
 
 fn initial(kind: Kind, bounds: List[f64]) -> Reading {
@@ -379,196 +603,90 @@ fn initial(kind: Kind, bounds: List[f64]) -> Reading {
         return Level(Gauge(value: 0.0))
     }
     let mut buckets: List[Bucket] = list.with_capacity(list.len(bounds) + 1)
-    for x in bounds {
-        list.push(mut buckets, Bucket(upper: x, cumulative: 0))
+    for upper in bounds {
+        list.push(mut buckets, Bucket(upper, cumulative: 0))
     }
     list.push(mut buckets, Bucket(upper: float.from_bits64(0x7ff0000000000000), cumulative: 0))
     Distribution(Histogram(buckets: take buckets, count: 0, sum: Some(0.0)))
 }
 
-type Action: key = Add | Subtract | Assign | Observe
-
-fn update(
-    mut r: Registry,
-    name: String,
-    labels: List[(String, String)],
-    action: Action,
-    x: f64,
-) -> Result[(), Error] {
-    let i = match map.get(r.reserved, name) {
-        Some(Some(index)) => index,
-        Some(None) => {
-            let Some(base) = string.strip_suffix(name, "_total") else {
-                return Error(UnknownFamily)
-            }
-            let Some(Some(index)) = map.get(r.reserved, base) else {
-                return Error(UnknownFamily)
-            }
-            if r.items[index].kind != CounterKind {
-                return Error(UnknownFamily)
-            }
-            index
-        },
-        None => return Error(UnknownFamily),
-    }
-    let kind = r.items[i].kind
-    if (kind == HistogramKind) != (action == Observe) || (kind == CounterKind && action != Add) {
-        return Error(TypeMismatch)
-    }
-    if kind == CounterKind && !float.ge(x, 0.0) {
-        return Error(InvalidValue)
-    }
-    if kind == HistogramKind && !float.is_finite(x) {
-        return Error(InvalidValue)
-    }
-    let points = r.items[i].points
-    let n = list.len(points)
-    let settled = n - pending(r.indices[i])
-    let j = if n == 1 && same_labels(points[0].labels, labels) {
-        0u64
-    } else if settled != 0 {
-        search_series(mut r, i, labels, settled)?
-    } else {
-        recent_series(mut r, i, labels, validate.hash_labels(labels))?
-    }
-    if record(mut r.items[i].points[j].reading, action, x)? {
-        list.push(mut r.indices[i].dirty, j)
-        r.changed = true
-    }
-    Ok(())
-}
-
-fn pending(index: SeriesIndex) -> u64 {
-    map.len(index.recent) + map.len(index.collisions)
-}
-
-fn search_series(
-    mut r: Registry,
-    i: u64,
-    labels: List[(String, String)],
-    settled: u64,
-) -> Result[u64, Error] {
-    if let Ok(index) = find_series(list.slice(r.items[i].points, 0, settled), labels) {
-        return Ok(index)
-    }
-    recent_series(mut r, i, labels, validate.hash_labels(labels))
-}
-
-fn same_labels(a: List[(String, String)], b: List[(String, String)]) -> bool {
-    if list.len(a) != list.len(b) {
-        return false
-    }
-    for k in 0u64 .. list.len(a) {
-        let x = a[k]
-        let y = b[k]
-        if x != y {
-            return false
-        }
-    }
-    true
-}
-
-fn recent_series(
-    mut r: Registry,
-    i: u64,
-    labels: List[(String, String)],
-    hash: u64,
-) -> Result[u64, Error] {
-    let first = map.get(r.indices[i].recent, hash)
-    if let Some(index) = first {
-        if same_labels(r.items[i].points[index].labels, labels) {
-            return Ok(index)
-        }
-        if let Some(other) = map.get(r.indices[i].collisions, labels) {
-            return Ok(other)
-        }
-    }
-    if !validate.canonical(labels, false) {
-        let sorted = validate.canonical_labels(labels, false) ?=> InvalidLabels
-        let settled = list.len(r.items[i].points) - pending(r.indices[i])
-        return search_series(mut r, i, sorted, settled)
-    }
-    let collision = option.is_some(first)
-    let n = list.len(r.items[i].points)
-    if r.items[i].kind == HistogramKind {
-        for pair in labels {
-            if pair.0 == "le" {
-                return Error(InvalidLabels)
-            }
-        }
-    }
-    let reading = initial(r.items[i].kind, r.indices[i].bounds)
-    list.push(
-        mut r.items[i].points,
-        Point(labels: clone(labels), timestamp: None, reading: take reading),
-    )
-    if collision {
-        map.insert(mut r.indices[i].collisions, clone(labels), n)
-    } else {
-        map.insert(mut r.indices[i].recent, hash, n)
-    }
-    r.changed = true
-    Ok(n)
-}
-
-fn record(mut reading: Reading, action: Action, x: f64) -> Result[bool, Error] {
+// Writes row `at` over a reading of its store.
+fn read(s: Store, at: u64, mut reading: Reading) {
+    let row = s.rows[at]
     match reading {
         Total(mut c) => {
-            c.value = c.value + x
+            c.value = row.value
         },
         Level(mut g) => {
-            g.value = match action {
-                Add => g.value + x,
-                Subtract => g.value - x,
-                Assign | Observe => x,
-            }
+            g.value = row.value
         },
         Distribution(mut h) => {
-            if h.count == 18446744073709551615 {
-                return Error(CountOverflow)
+            let width = list.len(s.bounds)
+            let mut total = 0u64
+            for k in 0u64 .. width {
+                total += s.buckets[at * width + k]
+                h.buckets[k].cumulative = total
             }
-            let first = record_bucket(mut h, x)
-            h.count += 1
-            h.sum = Some(option.unwrap(h.sum) + x)
-            return Ok(first)
+            h.buckets[width].cumulative = row.count
+            h.count = row.count
+            h.sum = Some(row.value)
         },
-        Untyped(_) => return Error(TypeMismatch),
+        Untyped(_) => {},
     }
-    Ok(false)
 }
 
-pub fn inc(
-    mut r: Registry,
-    name: String,
-    labels: List[(String, String)],
-    amount: f64,
-) -> Result[(), Error] {
-    update(mut r, name, labels, Add, amount)
+/// A copy of all families in name order, each with its points in label order.
+/// To write them as text, `expfmt.scrape_prometheus` and
+/// `expfmt.scrape_openmetrics` need no copy.
+pub fn families(mut r: Registry) -> List[MetricFamily] {
+    let mut out: List[MetricFamily] = list.with_capacity(list.len(r.stores))
+    for i in r.order {
+        settle(mut r.stores[i])
+        let s = view r.stores[i]
+        let mut family = clone(s.meta)
+        list.reserve(mut family.points, list.len(s.order))
+        for at in s.order {
+            let mut reading = initial(s.meta.kind, s.bounds)
+            read(s, at, mut reading)
+            let labels = pairs(s.keys, s.rows[at].key)
+            list.push(
+                mut family.points,
+                Point(labels: take labels, timestamp: None, reading: take reading),
+            )
+        }
+        list.push(mut out, take family)
+    }
+    take out
 }
 
-pub fn dec(
-    mut r: Registry,
-    name: String,
-    labels: List[(String, String)],
-    amount: f64,
-) -> Result[(), Error] {
-    update(mut r, name, labels, Subtract, amount)
+pkg fn text_len(r: Registry) -> u64 {
+    r.text_len
 }
 
-pub fn set(
-    mut r: Registry,
-    name: String,
-    labels: List[(String, String)],
-    value: f64,
-) -> Result[(), Error] {
-    update(mut r, name, labels, Assign, value)
+pkg fn set_text_len(mut r: Registry, n: u64) {
+    r.text_len = n
 }
 
-pub fn observe(
+// Visits every family in name order: once by itself, then once for each of its
+// series in label order, with the text of its labels.
+pkg fn each(
     mut r: Registry,
-    name: String,
-    labels: List[(String, String)],
-    value: f64,
-) -> Result[(), Error] {
-    update(mut r, name, labels, Observe, value)
+    visit: scoped fn(MetricFamily, Option[(View[String], u64, View[Reading])]),
+) {
+    for i in r.order {
+        settle(mut r.stores[i])
+        let s = view r.stores[i]
+        visit(s.meta, None)
+        let mut reading = initial(s.meta.kind, s.bounds)
+        for at in s.order {
+            read(s, at, mut reading)
+            let start = if at == 0 {
+                0u64
+            } else {
+                s.cuts[at - 1].1
+            }
+            let (split, end) = s.cuts[at]
+            visit(s.meta, Some((string.slice(s.labels, start, end), split, view reading)))
+        }
+    }
 }

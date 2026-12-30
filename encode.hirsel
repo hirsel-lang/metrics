@@ -62,33 +62,18 @@ fn number(mut out: String, x: f64, open: bool) {
     }
 }
 
-fn push_labels(mut out: String, labels: List[(String, String)]) {
-    let n = list.len(labels)
-    if n == 0 {
-        string.push(mut out, " ")
-        return
-    }
-    string.push(mut out, "{")
-    for i in 0u64 .. n {
-        if i > 0 {
-            string.push(mut out, "\",")
-        }
-        let pair = labels[i]
-        string.push(mut out, pair.0)
-        string.push(mut out, "=\"")
-        validate.push_escaped(mut out, pair.1, true)
-    }
-    string.push(mut out, "\"} ")
-}
-
-fn sample_labels(mut out: String, labels: List[(String, String)]) -> u64 {
+// Writes a label set and the space before a value. Returns where in it a
+// bucket's `le` belongs, before a comma or the closing brace: 1 is just inside
+// the opening brace, and 0 means there are no labels.
+pkg fn push_labels(mut out: String, labels: List[(String, String)]) -> u64 {
+    let start = string.byte_len(out)
     let mut split = 0u64
     if list.len(labels) > 0 {
         string.push(mut out, "{")
         let mut comma = false
         for pair in labels {
             if split == 0 && pair.0 > "le" {
-                split = string.byte_len(out)
+                split = string.byte_len(out) - start
             }
             if comma {
                 string.push(mut out, ",")
@@ -100,7 +85,7 @@ fn sample_labels(mut out: String, labels: List[(String, String)]) -> u64 {
             comma = true
         }
         if split == 0 {
-            split = string.byte_len(out)
+            split = string.byte_len(out) - start
         }
         string.push(mut out, "}")
     }
@@ -116,34 +101,6 @@ fn push_i64(mut out: String, x: i64) {
         int.narrow(x)
     }
     string.push_uint(mut out, mag, 10, 0, '0')
-}
-
-fn end_sample(mut out: String, point: registry.Point, open: bool) {
-    if let Some(t) = point.timestamp {
-        string.push(mut out, " ")
-        if open {
-            string.push(mut out, t.seconds)
-        } else {
-            push_i64(mut out, t.millis)
-        }
-    }
-    string.push(mut out, "\n")
-}
-
-fn thresholds(f: registry.MetricFamily, open: bool) -> List[(u64, String)] {
-    if list.len(f.points) < 2 {
-        return []
-    }
-    let Distribution(h) = f.points[0].reading else {
-        return []
-    }
-    let mut result: List[(u64, String)] = list.with_capacity(list.len(h.buckets))
-    for b in h.buckets {
-        let mut text = ""
-        number(mut text, b.upper, open)
-        list.push(mut result, (float.to_bits64(b.upper), take text))
-    }
-    take result
 }
 
 fn estimate_capacity(families: List[registry.MetricFamily], open: bool) -> u64 {
@@ -197,184 +154,236 @@ fn estimate_capacity(families: List[registry.MetricFamily], open: bool) -> u64 {
     total
 }
 
-fn histogram(
-    mut out: String,
-    mut labels: String,
-    mut head: String,
-    mut tail: String,
-    name: String,
-    total_suffix: bool,
-    p: registry.Point,
-    h: registry.Histogram,
-    bounds: List[(u64, String)],
+type Writer {
+    out: String,
     open: bool,
+    // Reused by every histogram: the text around each bound.
+    head: String,
+    tail: String,
+    // The last text of each bound.
+    bounds: List[(u64, String)]
+}
+
+fn writer(open: bool, capacity: u64) -> Writer {
+    Writer(out: string.with_capacity(capacity), open, head: "", tail: "", bounds: [])
+}
+
+fn close(take w: Writer) -> String {
+    let Writer(out: take out, open, ..) = take w
+    let mut text = take out
+    if open {
+        string.push(mut text, "# EOF\n")
+    }
+    take text
+}
+
+fn end_sample(mut out: String, timestamp: Option[registry.Timestamp], open: bool) {
+    if let Some(t) = timestamp {
+        string.push(mut out, " ")
+        if open {
+            string.push(mut out, t.seconds)
+        } else {
+            push_i64(mut out, t.millis)
+        }
+    }
+    string.push(mut out, "\n")
+}
+
+fn push_bound(mut w: Writer, i: u64, upper: f64) {
+    let bits = float.to_bits64(upper)
+    if i == list.len(w.bounds) {
+        let mut text = ""
+        number(mut text, upper, w.open)
+        list.push(mut w.bounds, (bits, take text))
+    } else if w.bounds[i].0 != bits {
+        w.bounds[i].0 = bits
+        string.clear(mut w.bounds[i].1)
+        number(mut w.bounds[i].1, upper, w.open)
+    }
+    string.push(mut w.out, w.bounds[i].1)
+}
+
+fn push_name(mut w: Writer, f: registry.MetricFamily) {
+    string.push(mut w.out, f.name)
+    if !w.open && f.kind == CounterKind {
+        string.push(mut w.out, "_total")
+    }
+}
+
+fn header(mut w: Writer, f: registry.MetricFamily) {
+    if let Some(help) = f.help {
+        string.push(mut w.out, "# HELP ")
+        push_name(mut w, f)
+        string.push(mut w.out, " ")
+        validate.push_escaped(mut w.out, help, w.open)
+        string.push(mut w.out, "\n")
+    }
+    string.push(mut w.out, "# TYPE ")
+    push_name(mut w, f)
+    string.push(
+        mut w.out,
+        match f.kind {
+            CounterKind => " counter\n",
+            GaugeKind => " gauge\n",
+            HistogramKind => " histogram\n",
+            Unknown => if w.open {
+                " unknown\n"
+            } else {
+                " untyped\n"
+            },
+        },
+    )
+    if w.open {
+        if let Some(unit) = f.unit {
+            string.push(mut w.out, "# UNIT ")
+            string.push(mut w.out, f.name)
+            string.push(mut w.out, " ")
+            string.push(mut w.out, unit)
+            string.push(mut w.out, "\n")
+        }
+    }
+}
+
+// `labels` and `split` come from push_labels.
+fn sample(
+    mut w: Writer,
+    f: registry.MetricFamily,
+    labels: String,
+    split: u64,
+    timestamp: Option[registry.Timestamp],
+    reading: registry.Reading,
 ) {
-    string.clear(mut labels)
-    // Insert le before the next comma or closing brace. Offset 1 is just
-    // inside the opening brace, and 0 means the sample has no labels.
-    let split = sample_labels(mut labels, p.labels)
+    let x = match reading {
+        Total(c) => c.value,
+        Level(g) => g.value,
+        Untyped(v) => v,
+        Distribution(h) => return histogram(mut w, f.name, labels, split, timestamp, h),
+    }
+    string.push(mut w.out, f.name)
+    if f.kind == CounterKind {
+        string.push(mut w.out, "_total")
+    }
+    string.push(mut w.out, labels)
+    number(mut w.out, x, w.open)
+    end_sample(mut w.out, timestamp, w.open)
+}
+
+fn histogram(
+    mut w: Writer,
+    name: String,
+    labels: String,
+    split: u64,
+    timestamp: Option[registry.Timestamp],
+    h: registry.Histogram,
+) {
     let mut negative = false
     let bucket_count = list.len(h.buckets)
     if bucket_count > 0 {
-        string.clear(mut head)
-        string.push(mut head, name)
-        if total_suffix {
-            string.push(mut head, "_total")
-        }
+        string.clear(mut w.head)
+        string.push(mut w.head, name)
+        string.push(mut w.head, "_bucket")
         if split <= 1 {
-            string.push(mut head, "_bucket{le=\"")
+            string.push(mut w.head, "{le=\"")
         } else {
-            string.push(mut head, "_bucket")
-            string.push(mut head, string.slice(labels, 0, split))
-            string.push(mut head, ",le=\"")
+            string.push(mut w.head, string.slice(labels, 0, split))
+            string.push(mut w.head, ",le=\"")
         }
-        string.clear(mut tail)
+        string.clear(mut w.tail)
         if split == 0 {
-            string.push(mut tail, "\"} ")
+            string.push(mut w.tail, "\"} ")
         } else {
             string.push(
-                mut tail,
+                mut w.tail,
                 if split == 1 {
                     "\","
                 } else {
                     "\""
                 },
             )
-            string.push(mut tail, string.slice(labels, split, string.byte_len(labels)))
+            string.push(mut w.tail, string.slice(labels, split, string.byte_len(labels)))
         }
-        let bounds_len = list.len(bounds)
         for i in 0u64 .. bucket_count {
             let b = h.buckets[i]
             if float.lt(b.upper, 0.0) {
                 negative = true
             }
-            string.push(mut out, head)
-            if i < bounds_len && bounds[i].0 == float.to_bits64(b.upper) {
-                string.push(mut out, bounds[i].1)
-            } else {
-                number(mut out, b.upper, open)
-            }
-            string.push(mut out, tail)
-            string.push_uint(mut out, b.cumulative, 10, 0, '0')
-            end_sample(mut out, p, open)
+            string.push(mut w.out, w.head)
+            push_bound(mut w, i, b.upper)
+            string.push(mut w.out, w.tail)
+            string.push_uint(mut w.out, b.cumulative, 10, 0, '0')
+            end_sample(mut w.out, timestamp, w.open)
         }
     }
     if let Some(sum) = h.sum {
-        if open && (negative || !float.ge(sum, 0.0)) {
+        if w.open && (negative || !float.ge(sum, 0.0)) {
             return
         }
-        string.push(mut out, name)
-        if total_suffix {
-            string.push(mut out, "_total")
-        }
-        string.push(mut out, "_sum")
-        string.push(mut out, labels)
-        number(mut out, sum, open)
-        end_sample(mut out, p, open)
-    } else if open {
+        string.push(mut w.out, name)
+        string.push(mut w.out, "_sum")
+        string.push(mut w.out, labels)
+        number(mut w.out, sum, w.open)
+        end_sample(mut w.out, timestamp, w.open)
+    } else if w.open {
         return
     }
-    string.push(mut out, name)
-    if total_suffix {
-        string.push(mut out, "_total")
-    }
-    string.push(mut out, "_count")
-    string.push(mut out, labels)
-    string.push_uint(mut out, h.count, 10, 0, '0')
-    end_sample(mut out, p, open)
+    string.push(mut w.out, name)
+    string.push(mut w.out, "_count")
+    string.push(mut w.out, labels)
+    string.push_uint(mut w.out, h.count, 10, 0, '0')
+    end_sample(mut w.out, timestamp, w.open)
 }
 
 fn encode(families: List[registry.MetricFamily], open: bool) -> String {
-    if list.is_empty(families) {
-        return if open {
-            string.from("# EOF\n")
-        } else {
-            ""
-        }
-    }
-    let mut out = string.with_capacity(estimate_capacity(families, open))
+    let mut w = writer(open, estimate_capacity(families, open))
     let mut labels = ""
-    let mut head = ""
-    let mut tail = ""
     for f in families {
-        let prom_counter = !open && f.kind == CounterKind
-        if let Some(help) = f.help {
-            string.push(mut out, "# HELP ")
-            string.push(mut out, f.name)
-            if prom_counter {
-                string.push(mut out, "_total")
-            }
-            string.push(mut out, " ")
-            validate.push_escaped(mut out, help, open)
-            string.push(mut out, "\n")
-        }
-        let kind = match f.kind {
-            CounterKind => " counter\n",
-            GaugeKind => " gauge\n",
-            HistogramKind => " histogram\n",
-            Unknown => if open {
-                " unknown\n"
-            } else {
-                " untyped\n"
-            },
-        }
-        string.push(mut out, "# TYPE ")
-        string.push(mut out, f.name)
-        if prom_counter {
-            string.push(mut out, "_total")
-        }
-        string.push(mut out, kind)
-        if open {
-            if let Some(unit) = f.unit {
-                string.push(mut out, "# UNIT ")
-                string.push(mut out, f.name)
-                string.push(mut out, " ")
-                string.push(mut out, unit)
-                string.push(mut out, "\n")
-            }
-        }
-        let is_counter = f.kind == CounterKind
-        let bounds = thresholds(f, open)
+        header(mut w, f)
         for p in f.points {
-            let x = match p.reading {
-                Total(c) => c.value,
-                Level(g) => g.value,
-                Untyped(v) => v,
-                Distribution(h) => {
-                    histogram(
-                        mut out,
-                        mut labels,
-                        mut head,
-                        mut tail,
-                        f.name,
-                        prom_counter,
-                        p,
-                        h,
-                        bounds,
-                        open,
-                    )
-                    continue
-                },
-            }
-            string.push(mut out, f.name)
-            if is_counter {
-                string.push(mut out, "_total")
-            }
-            push_labels(mut out, p.labels)
-            number(mut out, x, open)
-            end_sample(mut out, p, open)
+            string.clear(mut labels)
+            let split = push_labels(mut labels, p.labels)
+            sample(mut w, f, labels, split, p.timestamp, p.reading)
         }
     }
-    if open {
-        string.push(mut out, "# EOF\n")
-    }
-    take out
+    close(take w)
 }
 
+fn scrape(mut r: registry.Registry, open: bool) -> String {
+    let last = registry.text_len(r)
+    let mut w = writer(open, last + last / 16)
+    registry.each(
+        mut r,
+        scoped fn(
+            f: registry.MetricFamily,
+            series: Option[(View[String], u64, View[registry.Reading])],
+        ) {
+            if let Some((labels, split, reading)) = series {
+                sample(mut w, f, labels, split, None, reading)
+            } else {
+                header(mut w, f)
+            }
+        },
+    )
+    let text = close(take w)
+    registry.set_text_len(mut r, string.byte_len(text))
+    take text
+}
+
+/// Writes parsed or assembled families as Prometheus Text 0.0.4.
 pub fn encode_prometheus(families: List[registry.MetricFamily]) -> String {
     encode(families, false)
 }
 
+/// Writes parsed or assembled families as OpenMetrics 1.0.0.
 pub fn encode_openmetrics(families: List[registry.MetricFamily]) -> String {
     encode(families, true)
+}
+
+/// Writes the registry's current readings as Prometheus Text 0.0.4.
+pub fn scrape_prometheus(mut r: registry.Registry) -> String {
+    scrape(mut r, false)
+}
+
+/// Writes the registry's current readings as OpenMetrics 1.0.0.
+pub fn scrape_openmetrics(mut r: registry.Registry) -> String {
+    scrape(mut r, true)
 }

@@ -1,9 +1,13 @@
 fn prom(mut r: registry.Registry) -> String {
-    expfmt.encode_prometheus(registry.families(mut r))
+    let text = expfmt.scrape_prometheus(mut r)
+    same(expfmt.encode_prometheus(registry.families(mut r)), text)
+    take text
 }
 
 fn om(mut r: registry.Registry) -> String {
-    expfmt.encode_openmetrics(registry.families(mut r))
+    let text = expfmt.scrape_openmetrics(mut r)
+    same(expfmt.encode_openmetrics(registry.families(mut r)), text)
+    take text
 }
 
 fn same(actual: String, expected: String) {
@@ -64,14 +68,14 @@ fn owned[T: send](take x: T) -> T {
 @test
 fn registered_families_and_series_are_ordered() -> Result[(), ()] {
     let mut r = registry.new()
-    result.unwrap(registry.register_gauge(mut r, "queue", "in flight", None))
-    result.unwrap(registry.register_counter(mut r, "calls_total", "calls", None))
-    result.unwrap(registry.set(mut r, "queue", [], 4.0))
-    result.unwrap(registry.inc(mut r, "queue", [], 0.5))
-    result.unwrap(registry.dec(mut r, "queue", [], 7.0))
-    result.unwrap(registry.inc(mut r, "calls_total", [("z", "2"), ("a", "y")], 1.0))
-    result.unwrap(registry.inc(mut r, "calls", [("a", "x"), ("z", "2")], 2.0))
-    result.unwrap(registry.inc(mut r, "calls", [("a", "y"), ("z", "2")], 3.0))
+    let queue = result.unwrap(registry.register_gauge(mut r, "queue", "in flight", None))
+    let calls = result.unwrap(registry.register_counter(mut r, "calls_total", "calls", None))
+    result.unwrap(registry.set(mut r, queue, [], 4.0))
+    result.unwrap(registry.add(mut r, queue, [], 0.5))
+    result.unwrap(registry.add(mut r, queue, [], -7.0))
+    result.unwrap(registry.inc(mut r, calls, [("z", "2"), ("a", "y")], 1.0))
+    result.unwrap(registry.inc(mut r, calls, [("a", "x"), ("z", "2")], 2.0))
+    result.unwrap(registry.inc(mut r, calls, [("a", "y"), ("z", "2")], 3.0))
     same(
         prom(mut r),
         "# HELP calls_total calls\n# TYPE calls_total counter\ncalls_total{a=\"x\",z=\"2\"} 2\ncalls_total{a=\"y\",z=\"2\"} 4\n# HELP queue in flight\n# TYPE queue gauge\nqueue -2.5\n",
@@ -83,11 +87,11 @@ fn registered_families_and_series_are_ordered() -> Result[(), ()] {
     roundtrip(prom(mut r), false)
     roundtrip(om(mut r), true)
     let mut many = owned(registry.new())
-    result.unwrap(registry.register_counter(mut many, "hits", "", None))
+    let hits = result.unwrap(registry.register_counter(mut many, "hits", "", None))
     for pass in 0u64 .. 3 {
         for i in 0u64 .. 500 {
             let id = 1000 + i * 7 % 500
-            result.unwrap(registry.inc(mut many, "hits", [("id", "\(id)")], 1.0))
+            result.unwrap(registry.inc(mut many, hits, [("id", "\(id)")], 1.0))
             if pass == 0 && i == 90 {
                 assert(list.len(registry.families(mut many)[0].points) == 91)
             }
@@ -104,9 +108,9 @@ fn registered_families_and_series_are_ordered() -> Result[(), ()] {
 @test
 fn rejected_updates_are_atomic() -> Result[(), ()] {
     let mut r = registry.new()
-    result.unwrap(registry.register_counter(mut r, "calls", "", None))
-    result.unwrap(registry.register_histogram(mut r, "size", "", None, [1.0]))
-    result.unwrap(registry.inc(mut r, "calls", [], 2.0))
+    let calls = result.unwrap(registry.register_counter(mut r, "calls", "", None))
+    let size = result.unwrap(registry.register_histogram(mut r, "size", "", None, [1.0]))
+    result.unwrap(registry.inc(mut r, calls, [], 2.0))
     let before = om(mut r)
     assert(registry.register_counter(mut r, "calls_total", "", None) == Error(DuplicateFamily))
     assert(registry.register_gauge(mut r, "calls", "", None) == Error(TypeMismatch))
@@ -114,18 +118,14 @@ fn rejected_updates_are_atomic() -> Result[(), ()] {
     assert(registry.register_counter(mut r, "size_sum", "", None) == Error(DuplicateFamily))
     assert(registry.register_counter(mut r, "1x", "", None) == Error(BadName))
     assert(registry.register_gauge(mut r, "time", "", Some("seconds")) == Error(BadUnit))
-    assert(registry.inc(mut r, "calls", [], -1.0) == Error(InvalidValue))
+    assert(registry.inc(mut r, calls, [], -1.0) == Error(InvalidValue))
     assert(
-        registry.inc(mut r, "calls", [], float.from_bits64(0x7ff8000000000000))
+        registry.inc(mut r, calls, [], float.from_bits64(0x7ff8000000000000))
             == Error(InvalidValue),
     )
-    assert(registry.set(mut r, "calls", [], 4.0) == Error(TypeMismatch))
-    assert(registry.dec(mut r, "calls", [], 0.0) == Error(TypeMismatch))
-    assert(registry.inc(mut r, "size", [], 1.0) == Error(TypeMismatch))
-    assert(registry.observe(mut r, "absent", [], 1.0) == Error(UnknownFamily))
-    assert(registry.observe(mut r, "size", [("le", "x")], 1.0) == Error(InvalidLabels))
-    assert(registry.inc(mut r, "calls", [("__name__", "x")], 1.0) == Error(InvalidLabels))
-    assert(registry.inc(mut r, "calls", [("a", "x"), ("a", "y")], 1.0) == Error(InvalidLabels))
+    assert(registry.observe(mut r, size, [("le", "x")], 1.0) == Error(InvalidLabels))
+    assert(registry.inc(mut r, calls, [("__name__", "x")], 1.0) == Error(InvalidLabels))
+    assert(registry.inc(mut r, calls, [("a", "x"), ("a", "y")], 1.0) == Error(InvalidLabels))
     same(om(mut r), before)
     Ok(())
 }
@@ -133,7 +133,7 @@ fn rejected_updates_are_atomic() -> Result[(), ()] {
 @test
 fn cumulative_buckets_and_unit() -> Result[(), ()] {
     let mut r = registry.new()
-    result
+    let delay = result
         .unwrap(registry.register_histogram(
         mut r,
         "delay_seconds",
@@ -142,7 +142,7 @@ fn cumulative_buckets_and_unit() -> Result[(), ()] {
         [0.5, 1.0],
     ))
     for x in [2.0f64, 0.5f64, 1.0f64, 0.25f64] {
-        result.unwrap(registry.observe(mut r, "delay_seconds", [("z", "x")], x))
+        result.unwrap(registry.observe(mut r, delay, [("z", "x")], x))
     }
     same(
         om(mut r),
@@ -172,7 +172,7 @@ fn interleaved_histogram_scrapes_match_inclusive_counts() {
     ]
     for bounds in cases {
         let mut r = registry.new()
-        result.unwrap(registry.register_histogram(mut r, "h", "test", None, bounds))
+        let h = result.unwrap(registry.register_histogram(mut r, "h", "test", None, bounds))
         let n = if list.len(bounds) == 11 {
             71u64
         } else {
@@ -197,11 +197,11 @@ fn interleaved_histogram_scrapes_match_inclusive_counts() {
                 } else {
                     [("a", "\(100 + id)"), ("z", "α\"\\\n")]
                 }
-                result.unwrap(registry.observe(mut r, "h", labels, x))
+                result.unwrap(registry.observe(mut r, h, labels, x))
                 list.push(mut history[id], x)
             }
             for invalid in [inf, -inf, nan] {
-                assert(registry.observe(mut r, "h", [], invalid) == Error(InvalidValue))
+                assert(registry.observe(mut r, h, [], invalid) == Error(InvalidValue))
             }
             let expected = reference_histogram(bounds, history, false)
             same(prom(mut r), expected)
@@ -288,9 +288,9 @@ fn boundaries_are_finite_strict_and_distinct() -> Result[(), ()] {
     assert(result.is_err(registry.exponential_buckets(0.0, 2.0, 1)))
     assert(result.is_err(registry.exponential_buckets(1.0, 1.0, 2)))
     assert(result.is_err(registry.exponential_buckets(1.0, inf, 3)))
-    result.unwrap(registry.register_histogram(mut r, "h", "h", None, [-1.0, 1.0]))
-    assert(registry.observe(mut r, "h", [], nan) == Error(InvalidValue))
-    result.unwrap(registry.observe(mut r, "h", [], -1.0))
+    let h = result.unwrap(registry.register_histogram(mut r, "h", "h", None, [-1.0, 1.0]))
+    assert(registry.observe(mut r, h, [], nan) == Error(InvalidValue))
+    result.unwrap(registry.observe(mut r, h, [], -1.0))
     same(
         om(mut r),
         "# HELP h h\n# TYPE h histogram\nh_bucket{le=\"-1.0\"} 1\nh_bucket{le=\"1.0\"} 1\nh_bucket{le=\"+Inf\"} 1\n# EOF\n",
@@ -343,7 +343,7 @@ fn prometheus_counter_escapes_whitespace_and_timestamp() -> Result[(), ()] {
 @test
 fn decimal_samples_match_standard_rendering() {
     let mut r = registry.new()
-    result.unwrap(registry.register_gauge(mut r, "g", "", None))
+    let g = result.unwrap(registry.register_gauge(mut r, "g", "", None))
     let values: List[
         f64,
     ] = [
@@ -363,7 +363,7 @@ fn decimal_samples_match_standard_rendering() {
     ]
     for x in values {
         for value in [x, -x] {
-            result.unwrap(registry.set(mut r, "g", [], value))
+            result.unwrap(registry.set(mut r, g, [], value))
             let mut plain = "# HELP g \n# TYPE g gauge\ng "
             let mut open = clone(plain)
             float.push_f64(mut plain, value)
@@ -395,22 +395,23 @@ fn label_escapes_across_byte_boundaries() {
 @test
 fn gauge_escaped_help_and_labels_special_values() -> Result[(), ()] {
     let mut r = registry.new()
-    result.unwrap(registry.register_gauge(mut r, "gauge_name", "gauge\ndoc\nstr\"ing", None))
+    let gauge = result
+        .unwrap(registry.register_gauge(mut r, "gauge_name", "gauge\ndoc\nstr\"ing", None))
     result
         .unwrap(registry.set(
         mut r,
-        "gauge_name",
+        gauge,
         [("name_1", "val with\nnew line"), ("name_2", "val with \\backslash and \"quotes\"")],
         float.from_bits64(0x7ff0000000000000),
     ))
     result
         .unwrap(registry.set(
         mut r,
-        "gauge_name",
+        gauge,
         [("name_1", "Ω")],
         float.from_bits64(0xfff0000000000000),
     ))
-    result.unwrap(registry.set(mut r, "gauge_name", [], float.from_bits64(0x7ff8000000000000)))
+    result.unwrap(registry.set(mut r, gauge, [], float.from_bits64(0x7ff8000000000000)))
     same(
         om(mut r),
         "# HELP gauge_name gauge\\ndoc\\nstr\\\"ing\n# TYPE gauge_name gauge\ngauge_name NaN\ngauge_name{name_1=\"val with\\nnew line\",name_2=\"val with \\\\backslash and \\\"quotes\\\"\"} +Inf\ngauge_name{name_1=\"Ω\"} -Inf\n# EOF\n",
@@ -711,5 +712,232 @@ fn openmetrics_parser_cases_match_upstream_verdicts() {
     }
     if checked != 199 {
         fail("OpenMetrics e03cda2 has 211 text parser cases, 12 of them unsupported")
+    }
+}
+
+type Tally {
+    value: f64,
+    count: u64,
+    cumulative: List[u64]
+}
+
+fn draw(mut state: u64, n: u64) -> u64 {
+    state = int.wrapping_add(state, 0x9e3779b97f4a7c15)
+    let mut z = int.wrapping_mul(state ^ (state >> 30), 0xbf58476d1ce4e5b9)
+    z = int.wrapping_mul(z ^ (z >> 27), 0x94d049bb133111eb)
+    (z ^ (z >> 31)) % n
+}
+
+// The families a registry must return, from sorted maps of label set to tally.
+fn modelled(tallies: List[Map[List[(String, String)], Tally]], bounds: List[f64]) -> String {
+    let mut families: List[registry.MetricFamily] = []
+    for i in 0u64 .. 3 {
+        let mut sets: List[List[(String, String)]] = []
+        for (labels, _) in tallies[i] {
+            list.push(mut sets, clone(labels))
+        }
+        list.sort(mut sets, order.compare)
+        let mut points: List[registry.Point] = []
+        for labels in sets {
+            let t = option.unwrap(map.get(tallies[i], labels))
+            let reading: registry.Reading = if i == 0 {
+                Total(registry.Counter(value: t.value))
+            } else if i == 1 {
+                Level(registry.Gauge(value: t.value))
+            } else {
+                let mut buckets: List[registry.Bucket] = []
+                for k in 0u64 .. list.len(bounds) {
+                    list.push(
+                        mut buckets,
+                        registry.Bucket(upper: bounds[k], cumulative: t.cumulative[k]),
+                    )
+                }
+                list.push(
+                    mut buckets,
+                    registry.Bucket(
+                        upper: float.from_bits64(0x7ff0000000000000),
+                        cumulative: t.count,
+                    ),
+                )
+                Distribution(registry.Histogram(
+                    buckets: take buckets,
+                    count: t.count,
+                    sum: Some(t.value),
+                ))
+            }
+            list.push(
+                mut points,
+                registry.Point(labels: clone(labels), timestamp: None, reading: take reading),
+            )
+        }
+        let (name, kind): (String, registry.Kind) = match i {
+            0 => ("c", CounterKind),
+            1 => ("g", GaugeKind),
+            _ => ("h", HistogramKind),
+        }
+        list.push(
+            mut families,
+            registry.MetricFamily(
+                name: take name,
+                help: Some(""),
+                unit: None,
+                kind,
+                points: take points,
+            ),
+        )
+    }
+    expfmt.encode_prometheus(families)
+}
+
+@test
+fn random_programs_match_sorted_maps_of_label_sets() {
+    let bounds: List[f64] = [-1.0, 0.0, 2.0]
+    let mut state = 20261230u64
+    for program in 0u64 .. 150 {
+        let mut r = registry.new()
+        let h = result.unwrap(registry.register_histogram(mut r, "h", "", None, bounds))
+        let c = result.unwrap(registry.register_counter(mut r, "c", "", None))
+        let g = result.unwrap(registry.register_gauge(mut r, "g", "", None))
+        let mut other = registry.new()
+        let far_c = result.unwrap(registry.register_counter(mut other, "c", "", None))
+        let far_h = result.unwrap(registry.register_histogram(mut other, "h", "", None, bounds))
+        let far = result.unwrap(registry.series(mut other, far_h, [("a", "far")]))
+        let mut held_c: List[(List[(String, String)], registry.Series[registry.Counter])] = []
+        let mut held_g: List[(List[(String, String)], registry.Series[registry.Gauge])] = []
+        let mut held_h: List[(List[(String, String)], registry.Series[registry.Histogram])] = []
+        let mut tallies: List[
+            Map[List[(String, String)], Tally],
+        ] = [map.new(), map.new(), map.new()]
+        for step in 0u64 .. 60 {
+            let i = draw(mut state, 3)
+            let mut sorted: List[(String, String)] = []
+            for name in ["a", "ab", "le", "z"] {
+                if draw(mut state, 2) == 0 && (name != "le" || i < 2) {
+                    let values = ["", "b", "bb", "z\n\"", "1", "-1"]
+                    list.push(mut sorted, (clone(name), clone(values[draw(mut state, 6)])))
+                }
+            }
+            let mut labels: List[(String, String)] = []
+            for pair in sorted {
+                list.insert(mut labels, draw(mut state, list.len(labels) + 1), clone(pair))
+            }
+            let x: f64 = float.from_int(draw(mut state, 5)) -
+                if i == 0 {
+                    0.0
+                } else {
+                    2.0
+                }
+            let way = draw(mut state, 12)
+            if way == 0 {
+                // A refused call leaves no trace.
+                match draw(mut state, 5) {
+                    0 => list.push(mut labels, ("0", "")),
+                    1 => {
+                        list.push(mut labels, ("a", "x"))
+                        list.insert(mut labels, 0, ("a", "y"))
+                    },
+                    2 => {
+                        assert(registry.inc(mut r, far_c, labels, 1.0) == Error(ForeignHandle))
+                        assert(registry.observe(mut r, far_h, labels, 1.0) == Error(ForeignHandle))
+                        assert(registry.observe_at(mut r, far, 1.0) == Error(ForeignHandle))
+                        continue
+                    },
+                    3 => {
+                        assert(registry.inc(mut r, c, labels, -1.0) == Error(InvalidValue))
+                        continue
+                    },
+                    _ => {
+                        assert(registry.observe(mut r, h, [("le", "1")], x) == Error(InvalidLabels))
+                        continue
+                    },
+                }
+                let refused = match i {
+                    0 => registry.inc(mut r, c, labels, x),
+                    1 => registry.set(mut r, g, labels, x),
+                    _ => registry.observe(mut r, h, labels, x),
+                }
+                assert(refused == Error(InvalidLabels))
+                continue
+            }
+            if way == 1 {
+                // A held series is there from the start, at zero.
+                match i {
+                    0 => list.push(
+                        mut held_c,
+                        (clone(sorted), result.unwrap(registry.series(mut r, c, labels))),
+                    ),
+                    1 => list.push(
+                        mut held_g,
+                        (clone(sorted), result.unwrap(registry.series(mut r, g, labels))),
+                    ),
+                    _ => list.push(
+                        mut held_h,
+                        (clone(sorted), result.unwrap(registry.series(mut r, h, labels))),
+                    ),
+                }
+                if option.is_none(map.get(tallies[i], sorted)) {
+                    map.insert(
+                        mut tallies[i],
+                        take sorted,
+                        Tally(value: 0.0, count: 0, cumulative: [0, 0, 0]),
+                    )
+                }
+                continue
+            }
+            if way == 2 {
+                same(prom(mut r), modelled(tallies, bounds))
+                continue
+            }
+            let pick = draw(mut state, 1000)
+            let mut replace = false
+            let done = if i == 0 {
+                if way < 6 && !list.is_empty(held_c) {
+                    let (set, series) = held_c[pick % list.len(held_c)]
+                    sorted = clone(set)
+                    registry.inc_at(mut r, series, x)
+                } else {
+                    registry.inc(mut r, c, labels, x)
+                }
+            } else if i == 1 {
+                replace = pick % 2 == 0
+                if way < 6 && !list.is_empty(held_g) {
+                    let (set, series) = held_g[pick / 2 % list.len(held_g)]
+                    sorted = clone(set)
+                    if replace {
+                        registry.set_at(mut r, series, x)
+                    } else {
+                        registry.add_at(mut r, series, x)
+                    }
+                } else if replace {
+                    registry.set(mut r, g, labels, x)
+                } else {
+                    registry.add(mut r, g, labels, x)
+                }
+            } else if way < 6 && !list.is_empty(held_h) {
+                let (set, series) = held_h[pick % list.len(held_h)]
+                sorted = clone(set)
+                registry.observe_at(mut r, series, x)
+            } else {
+                registry.observe(mut r, h, labels, x)
+            }
+            result.unwrap(done)
+            let mut t = match map.remove(mut tallies[i], sorted) {
+                Some(take t) => take t,
+                None => Tally(value: 0.0, count: 0, cumulative: [0, 0, 0]),
+            }
+            t.value = if replace {
+                x
+            } else {
+                t.value + x
+            }
+            t.count += 1
+            for k in 0u64 .. list.len(bounds) {
+                if float.le(x, bounds[k]) {
+                    t.cumulative[k] += 1
+                }
+            }
+            map.insert(mut tallies[i], take sorted, take t)
+        }
+        same(prom(mut r), modelled(tallies, bounds))
     }
 }
